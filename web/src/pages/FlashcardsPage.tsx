@@ -1,0 +1,285 @@
+import { CheckCircle2, Eye, Layers, RotateCcw, Sparkles } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { TutorDrawer } from '../components/TutorDrawer';
+import { useAppContext } from '../context/AuthContext';
+import { api, type FlashcardItem } from '../lib/api';
+
+const DOMAIN_OPTIONS = [
+  { id: 0, label: 'All 8 Domains' },
+  { id: 1, label: 'D1: Security & Risk Management' },
+  { id: 2, label: 'D2: Asset Security' },
+  { id: 3, label: 'D3: Architecture & Engineering' },
+  { id: 4, label: 'D4: Network Security' },
+  { id: 5, label: 'D5: IAM' },
+  { id: 6, label: 'D6: Assessment & Testing' },
+  { id: 7, label: 'D7: Security Operations' },
+  { id: 8, label: 'D8: Software DevSec' },
+];
+
+export function FlashcardsPage() {
+  const [searchParams] = useSearchParams();
+  const { tutor } = useAppContext();
+  const [domainId, setDomainId] = useState<number>(() => {
+    const p = Number(searchParams.get('domain'));
+    return p >= 1 && p <= 8 ? p : 0;
+  });
+  const [mode, setMode] = useState<'srs' | 'cram'>('srs');
+  const [cards, setCards] = useState<FlashcardItem[]>([]);
+  const [counts, setCounts] = useState({ dueTotal: 0, newTotal: 0 });
+  const [idx, setIdx] = useState(0);
+  const [flipped, setFlipped] = useState(false);
+  const [showHint, setShowHint] = useState(false);
+  const [reviewedCount, setReviewedCount] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [tutorOpen, setTutorOpen] = useState(false);
+  const shownAtRef = useRef<number>(Date.now());
+
+  const loadDeck = useCallback(async () => {
+    setLoading(true);
+    setIdx(0);
+    setFlipped(false);
+    setShowHint(false);
+    try {
+      const domArg = domainId > 0 ? domainId : undefined;
+      if (mode === 'srs') {
+        const res = await api.dueFlashcards(domArg, 25, true);
+        setCards(res.items);
+        setCounts({ dueTotal: res.dueTotal, newTotal: res.newTotal });
+      } else {
+        const res = await api.cramFlashcards(domArg, 30);
+        setCards(res.items);
+      }
+      shownAtRef.current = Date.now();
+    } finally {
+      setLoading(false);
+    }
+  }, [domainId, mode]);
+
+  useEffect(() => {
+    void loadDeck();
+  }, [loadDeck]);
+
+  const current = cards[idx] ?? null;
+
+  const rateCard = useCallback(
+    async (rating: 1 | 2 | 3 | 4) => {
+      if (!current) return;
+      const elapsed = Date.now() - shownAtRef.current;
+      if (mode === 'srs') {
+        await api.reviewFlashcard(current.id, rating, elapsed);
+      }
+      setReviewedCount((c) => c + 1);
+      setFlipped(false);
+      setShowHint(false);
+      setIdx((i) => i + 1);
+      shownAtRef.current = Date.now();
+    },
+    [current, mode],
+  );
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!current || tutorOpen) return;
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if (e.code === 'Space') {
+        e.preventDefault();
+        setFlipped((f) => !f);
+      } else if (flipped && ['1', '2', '3', '4'].includes(e.key)) {
+        e.preventDefault();
+        void rateCard(Number(e.key) as 1 | 2 | 3 | 4);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [current, flipped, rateCard, tutorOpen]);
+
+  return (
+    <div className="max-w-3xl mx-auto space-y-5">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight">Flashcards Studio</h1>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            {mode === 'srs'
+              ? `${counts.dueTotal} due • ${counts.newTotal} new remaining • Keyboard: Space to flip, 1–4 to rate`
+              : 'Free Cram Mode — review random cards without altering FSRS schedules'}
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <select
+            value={domainId}
+            onChange={(e) => setDomainId(Number(e.target.value))}
+            className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-xs font-medium outline-none"
+          >
+            {DOMAIN_OPTIONS.map((o) => (
+              <option key={o.id} value={o.id}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+
+          <div className="flex rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-0.5 text-xs">
+            <button
+              onClick={() => setMode('srs')}
+              className={`px-3 py-1.5 rounded-lg font-semibold transition ${
+                mode === 'srs' ? 'bg-indigo-600 text-white' : 'text-slate-500'
+              }`}
+            >
+              FSRS
+            </button>
+            <button
+              onClick={() => setMode('cram')}
+              className={`px-3 py-1.5 rounded-lg font-semibold transition ${
+                mode === 'cram' ? 'bg-indigo-600 text-white' : 'text-slate-500'
+              }`}
+            >
+              Cram
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {loading ? (
+        <div className="py-16 text-center text-sm text-slate-500">Building flashcard deck...</div>
+      ) : !current ? (
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-10 text-center space-y-4">
+          <CheckCircle2 className="w-12 h-12 text-emerald-500 mx-auto" />
+          <div className="text-lg font-bold">Deck Complete!</div>
+          <p className="text-sm text-slate-500 dark:text-slate-400">
+            You completed {reviewedCount} cards this session.
+          </p>
+          <div className="flex items-center justify-center gap-3">
+            <button
+              onClick={() => void loadDeck()}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold"
+            >
+              <RotateCcw className="w-4 h-4" />
+              <span>Load More Cards</span>
+            </button>
+            <Link
+              to="/exams"
+              className="px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold"
+            >
+              Switch to Practice Questions
+            </Link>
+          </div>
+        </div>
+      ) : (
+        <div className="space-y-4">
+          {/* Progress */}
+          <div className="flex items-center justify-between text-xs text-slate-500">
+            <span>
+              Card {idx + 1} of {cards.length}
+            </span>
+            <span className="font-mono">
+              D{current.domainId} • {current.subdomainCode} • {current.cardType}
+            </span>
+          </div>
+
+          {/* Card Body */}
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 sm:p-8 min-h-[300px] flex flex-col justify-between shadow-sm">
+            <div>
+              <div className="flex items-center justify-between gap-2 mb-4">
+                <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-indigo-500/15 text-indigo-600 dark:text-indigo-400">
+                  {current.isNew ? 'New Card' : `Review #${(current.fsrsState?.reps ?? 0) + 1}`}
+                </span>
+                <div className="flex items-center gap-2">
+                  {tutor.enabled && (
+                    <button
+                      onClick={() => setTutorOpen(true)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-500/10 text-indigo-600 dark:text-indigo-300 text-xs font-semibold"
+                    >
+                      <Sparkles className="w-3.5 h-3.5" />
+                      <span>Tutor</span>
+                    </button>
+                  )}
+                  <Link
+                    to={`/learn/${current.lessonSlug}`}
+                    className="text-xs text-slate-400 hover:text-indigo-500 truncate max-w-[180px]"
+                  >
+                    {current.lessonTitle}
+                  </Link>
+                </div>
+              </div>
+
+              <div className="text-lg sm:text-xl font-semibold leading-snug text-slate-900 dark:text-white">
+                {current.front}
+              </div>
+
+              {current.mnemonicHint && (
+                <div className="mt-4">
+                  {!showHint ? (
+                    <button
+                      onClick={() => setShowHint(true)}
+                      className="text-xs font-medium text-amber-600 dark:text-amber-400 hover:underline"
+                    >
+                      Show mnemonic hint
+                    </button>
+                  ) : (
+                    <div className="rounded-xl bg-amber-500/10 border border-amber-500/25 px-3 py-2 text-xs text-amber-700 dark:text-amber-300">
+                      <span className="font-bold mr-1">Hint:</span>
+                      {current.mnemonicHint}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {flipped ? (
+              <div className="mt-6 pt-5 border-t border-slate-200 dark:border-slate-800 space-y-4">
+                <div className="text-sm sm:text-base leading-relaxed whitespace-pre-line text-slate-700 dark:text-slate-200">
+                  {current.back}
+                </div>
+              </div>
+            ) : (
+              <button
+                onClick={() => setFlipped(true)}
+                className="mt-8 w-full py-3.5 rounded-xl bg-slate-900 dark:bg-indigo-600 text-white font-semibold text-sm flex items-center justify-center gap-2 hover:opacity-95 transition"
+              >
+                <Eye className="w-4 h-4" />
+                <span>Show Answer (Space)</span>
+              </button>
+            )}
+          </div>
+
+          {flipped && (
+            <div className="grid grid-cols-4 gap-2.5">
+              {(
+                [
+                  { rating: 1, label: 'Again', cls: 'bg-rose-600 hover:bg-rose-500 text-white' },
+                  { rating: 2, label: 'Hard', cls: 'bg-amber-600 hover:bg-amber-500 text-white' },
+                  { rating: 3, label: 'Good', cls: 'bg-emerald-600 hover:bg-emerald-500 text-white' },
+                  { rating: 4, label: 'Easy', cls: 'bg-sky-600 hover:bg-sky-500 text-white' },
+                ] as const
+              ).map((b) => (
+                <button
+                  key={b.rating}
+                  onClick={() => void rateCard(b.rating)}
+                  className={`py-3 px-2 rounded-xl flex flex-col items-center justify-center transition ${b.cls}`}
+                >
+                  <span className="text-xs sm:text-sm font-bold">
+                    {b.rating}. {b.label}
+                  </span>
+                  <span className="text-[11px] opacity-90 mt-0.5">
+                    {mode === 'srs' ? current.previews[String(b.rating) as '1' | '2' | '3' | '4'] : 'Next'}
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {current && (
+        <TutorDrawer
+          open={tutorOpen}
+          onClose={() => setTutorOpen(false)}
+          contextType="flashcard"
+          contextId={current.id}
+          contextTitle={current.front}
+        />
+      )}
+    </div>
+  );
+}

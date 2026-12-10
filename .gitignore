@@ -1,0 +1,22 @@
+# Copyrighted source PDFs & extracted text
+sources/
+pipeline/extracted/
+pipeline/domains/
+pipeline/output/
+pipeline/.venv/
+.tools/
+
+# Runtime data & backups
+data/
+*.db
+*.db-wal
+*.db-shm
+
+# Node / TypeScript / OS
+node_modules/
+dist/
+.env
+.env.*
+!.env.example
+.DS_Store
+Thumbs.db

@@ -1,0 +1,138 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+import { createApp } from '../src/app.js';
+import { createBackup, openDatabase } from '../src/db/client.js';
+import { importContentPack } from '../src/db/importer.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const PACK_PATH = path.resolve(__dirname, '../../pipeline/output/content-pack.json');
+
+describe('Auth, Rate Limiter, Tutor Key Encryption & Backups', () => {
+  it('enforces auth setup/login/rate-limit, encrypts Gemini key, and creates SQLite backups', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cissp-api-'));
+    const db = openDatabase(path.join(tmpDir, 'app.db'));
+    const pack = JSON.parse(fs.readFileSync(PACK_PATH, 'utf8'));
+    importContentPack(db, pack);
+
+    const app = createApp({
+      db,
+      dataDir: tmpDir,
+      authEnabled: true,
+      trustProxy: true,
+    });
+
+    try {
+      // Health is always public
+      const healthRes = await app.request('/api/health');
+      expect(healthRes.status).toBe(200);
+      const healthBody = (await healthRes.json()) as { contentLoaded: boolean; counts: { lessons: number } };
+      expect(healthBody.contentLoaded).toBe(true);
+      expect(healthBody.counts.lessons).toBe(56);
+
+      // Unauthenticated protected routes return 401
+      const unauthDash = await app.request('/api/dashboard');
+      expect(unauthDash.status).toBe(401);
+
+      // Auth status shows setup needed
+      const statusBefore = (await (await app.request('/api/auth/status')).json()) as {
+        needsSetup: boolean;
+        authenticated: boolean;
+      };
+      expect(statusBefore.needsSetup).toBe(true);
+      expect(statusBefore.authenticated).toBe(false);
+
+      // First-run setup behind HTTPS reverse proxy sets HttpOnly + Secure cookie
+      const setupRes = await app.request('/api/auth/setup', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-forwarded-proto': 'https',
+          'x-forwarded-for': '203.0.113.10',
+        },
+        body: JSON.stringify({ password: 'CISSP-Strong-Password-2026!' }),
+      });
+      expect(setupRes.status).toBe(200);
+      const setCookieHeader = setupRes.headers.get('set-cookie') ?? '';
+      expect(setCookieHeader).toContain('HttpOnly');
+      expect(setCookieHeader).toContain('Secure');
+      const cookiePair = setCookieHeader.split(';')[0];
+
+      // Authenticated dashboard succeeds
+      const dashRes = await app.request('/api/dashboard', {
+        headers: { cookie: cookiePair },
+      });
+      expect(dashRes.status).toBe(200);
+
+      // Tutor starts disabled
+      const tutorOff = (await (
+        await app.request('/api/tutor/status', { headers: { cookie: cookiePair } })
+      ).json()) as { enabled: boolean; source: string };
+      expect(tutorOff.enabled).toBe(false);
+      expect(tutorOff.source).toBe('none');
+
+      // Asking disabled tutor returns 503
+      const askDisabled = await app.request('/api/tutor/ask', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', cookie: cookiePair },
+        body: JSON.stringify({ contextType: 'general', question: 'Explain Bell-LaPadula' }),
+      });
+      expect(askDisabled.status).toBe(503);
+
+      // Save Gemini API key in settings -> stored encrypted in DB, masked hint returned
+      const saveKey = await app.request('/api/settings/tutor-key', {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json', cookie: cookiePair },
+        body: JSON.stringify({ apiKey: 'AIzaSyTestSecretKey123456789' }),
+      });
+      expect(saveKey.status).toBe(200);
+      const saveBody = (await saveKey.json()) as {
+        tutor: { enabled: boolean; source: string; keyHint: string };
+      };
+      expect(saveBody.tutor.enabled).toBe(true);
+      expect(saveBody.tutor.source).toBe('settings');
+      expect(saveBody.tutor.keyHint).toBe('AIza...6789');
+
+      // Verify raw DB does NOT contain plaintext key
+      const rawRow = db.prepare('SELECT gemini_api_key_enc FROM study_profile WHERE id = 1').get() as {
+        gemini_api_key_enc: string;
+      };
+      expect(rawRow.gemini_api_key_enc).not.toContain('AIzaSyTestSecretKey');
+
+      // Delete Gemini API key -> tutor disabled again
+      const delKey = await app.request('/api/settings/tutor-key', {
+        method: 'DELETE',
+        headers: { cookie: cookiePair },
+      });
+      expect(delKey.status).toBe(200);
+      const delBody = (await delKey.json()) as { tutor: { enabled: boolean } };
+      expect(delBody.tutor.enabled).toBe(false);
+
+      // Rate limiting after 5 failed login attempts from same IP
+      for (let i = 0; i < 5; i++) {
+        const failRes = await app.request('/api/auth/login', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'x-forwarded-for': '198.51.100.42' },
+          body: JSON.stringify({ password: 'wrong-password' }),
+        });
+        expect(failRes.status).toBe(401);
+      }
+      const blockedRes = await app.request('/api/auth/login', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-forwarded-for': '198.51.100.42' },
+        body: JSON.stringify({ password: 'CISSP-Strong-Password-2026!' }),
+      });
+      expect(blockedRes.status).toBe(429);
+
+      // Backup creation via VACUUM INTO
+      const backup = createBackup(db, path.join(tmpDir, 'backups'));
+      expect(fs.existsSync(backup.path)).toBe(true);
+      expect(backup.sizeBytes).toBeGreaterThan(100_000);
+    } finally {
+      db.close();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+});

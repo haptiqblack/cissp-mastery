@@ -1,0 +1,14 @@
+.git
+.github
+.tools
+node_modules
+sources
+pipeline
+data
+*.db
+*.db-wal
+*.db-shm
+dist
+server/tests
+unraid
+README.md

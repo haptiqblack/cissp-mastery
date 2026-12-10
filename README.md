@@ -1,0 +1,38 @@
+# CISSP Mastery — Self-Hosted Study & CAT Exam Simulator
+
+A mobile-friendly PWA and study engine built for Unraid (`Tower`) covering the **ISC2 CISSP 2024 Exam Outline** across all 8 domains:
+
+- **56 Concept Lessons** with *"Think Like a Manager"* callouts, comparison tables, exam traps, personal Markdown notes, and comprehension checks.
+- **640 Active-Recall Flashcards** scheduled via **FSRS-5** (`ts-fsrs`) plus a free Domain Cram mode.
+- **2,717 Rationalized Practice Questions** across Quick Drills, Domain Deep-Dives, Weekly Readiness Exams, Weak-Spots Remediation, and a forward-only **100–150 Q CISSP CAT IRT Simulator**.
+- **Optional Gemini AI Tutor (`gemini-4-hydrogen`)**: completely dormant and hidden until you supply a `GEMINI_API_KEY` env var or enter one in **Settings**.
+- **Copyright-Clean Repo**: No PDFs, extracted book text, or `content-pack.json` are ever committed to Git or baked into the Docker image.
+
+---
+
+## Deploying on Unraid (`Tower`)
+
+1. **Publish or Build the Image:**
+   - Push this repo to GitHub (`ghcr.io/haptiqblack/cissp-mastery`), letting `.github/workflows/docker-publish.yml` build & push `ghcr.io/haptiqblack/cissp-mastery:latest`, **or** build locally (`docker build -t cissp-mastery:local .`).
+2. **Add Container on Unraid:**
+   - Use `unraid/my-cissp-mastery.xml` (or configure manually in Unraid Docker):
+     - **Port:** `8430` → `3000`
+     - **Path:** `/mnt/user/appdata/cissp-mastery` → `/data`
+     - **Env:** `AUTH_ENABLED=true`, `TRUST_PROXY=true`, `TZ=America/Denver`, optional `GEMINI_API_KEY`
+3. **Seed Your Pre-Generated Study Content (`content-pack.json`):**
+   - **Option A (SMB):** Copy `pipeline/output/content-pack.json` into `/mnt/user/appdata/cissp-mastery/seed/content-pack.json` and restart the container (auto-imports on boot).
+   - **Option B (Browser UI):** Open `http://tower:8430`, set your initial password, go to **Settings → Content Pack Sync**, and upload `pipeline/output/content-pack.json`.
+   - Future re-imports upsert cleanly by `slug` without ever erasing your FSRS states, lesson notes, or exam history.
+4. **Remote Access & Mobile PWA:**
+   - Point **NginxProxyManager** or **Cloudflared Tunnel** at `http://<Unraid-IP>:8430`, then open the HTTPS URL on your phone and tap **Add to Home Screen**.
+
+---
+
+## Regenerating Content Packs Locally
+
+Place CISSP PDFs in `sources/` (gitignored) and run:
+```bash
+pipeline\.venv\Scripts\python.exe pipeline\extract_pdfs.py
+pipeline\.venv\Scripts\python.exe pipeline\build_content_pack.py
+pipeline\.venv\Scripts\python.exe pipeline\validate_pack.py
+```

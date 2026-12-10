@@ -1,0 +1,714 @@
+"""Structured extractor for CISSP Study Guide (10ed), Practice Tests (4ed), and Companion (2024)."""
+
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+from typing import Any
+
+import pymupdf
+
+ROOT = Path(__file__).resolve().parent.parent
+SOURCES_DIR = ROOT / "sources"
+EXTRACTED_DIR = ROOT / "pipeline" / "extracted"
+OSG_DIR = EXTRACTED_DIR / "osg"
+
+OSG_CHAPTER_DOMAINS: dict[int, dict[str, Any]] = {
+    1: {"domain_id": 1, "secondary": []},
+    2: {"domain_id": 1, "secondary": []},
+    3: {"domain_id": 1, "secondary": []},
+    4: {"domain_id": 1, "secondary": []},
+    5: {"domain_id": 2, "secondary": []},
+    6: {"domain_id": 3, "secondary": []},
+    7: {"domain_id": 3, "secondary": []},
+    8: {"domain_id": 3, "secondary": []},
+    9: {"domain_id": 3, "secondary": []},
+    10: {"domain_id": 3, "secondary": []},
+    11: {"domain_id": 4, "secondary": []},
+    12: {"domain_id": 4, "secondary": []},
+    13: {"domain_id": 5, "secondary": []},
+    14: {"domain_id": 5, "secondary": []},
+    15: {"domain_id": 6, "secondary": []},
+    16: {"domain_id": 7, "secondary": []},
+    17: {"domain_id": 7, "secondary": []},
+    18: {"domain_id": 7, "secondary": []},
+    19: {"domain_id": 7, "secondary": [1]},
+    20: {"domain_id": 8, "secondary": []},
+    21: {"domain_id": 8, "secondary": []},
+}
+
+FIGURE_RX = re.compile(
+    r"\b(figure\s+\d+|following\s+(figure|diagram|image|table|chart|exhibit)|shown\s+(below|above|here)|"
+    r"refer\s+to\s+the\s+(following|diagram|figure|exhibit|table)|in\s+the\s+diagram)\b",
+    re.IGNORECASE,
+)
+
+
+def find_pdf(pattern: str) -> Path:
+    matches = sorted(SOURCES_DIR.glob(pattern))
+    if not matches:
+        raise FileNotFoundError(f"No PDF matching {pattern} in {SOURCES_DIR}")
+    return matches[0]
+
+
+def clean_text(text: str) -> str:
+    text = text.replace("\xa0", " ").replace("\u200b", "").replace("\r\n", "\n").replace("\r", "\n")
+    lines = [re.sub(r"[ \t]+$", "", ln) for ln in text.split("\n")]
+    return "\n".join(lines)
+
+
+def get_pages_text(doc: pymupdf.Document, start_page_1: int, end_page_1: int) -> str:
+    """Extract cleaned text for 1-based inclusive page range."""
+    chunks = []
+    for p in range(max(1, start_page_1), min(len(doc), end_page_1) + 1):
+        chunks.append(clean_text(doc[p - 1].get_text("text")))
+    return "\n".join(chunks)
+
+
+def parse_mc_questions(text: str, allow_newline_after_num: bool = False) -> list[dict[str, Any]]:
+    """Parse numbered multiple-choice questions and A-F options from raw text."""
+    lines = [ln for ln in text.split("\n") if ln.strip()]
+    # Pre-join lines where a question number or option letter is alone on a line (common in Companion)
+    if allow_newline_after_num:
+        merged: list[str] = []
+        i = 0
+        while i < len(lines):
+            s = lines[i].strip()
+            if (re.match(r"^\d{1,3}\.$", s) or re.match(r"^[A-F]\.$", s)) and i + 1 < len(lines):
+                nxt = lines[i + 1].strip()
+                if nxt:
+                    merged.append(f"{s} {nxt}")
+                    i += 2
+                    continue
+            merged.append(lines[i])
+            i += 1
+        # Split inline option markers like "...? A. Foo B. Bar C. Baz D. Qux"
+        split_inline: list[str] = []
+        for ln in merged:
+            parts = re.split(r"(?<=\S)\s+(?=[A-F]\.\s+\S)", ln)
+            split_inline.extend(parts)
+        lines = split_inline
+
+    q_start_rx = re.compile(r"^\s*(\d{1,3})\.\s+(.*)$")
+    opt_start_rx = re.compile(r"^\s*([A-F])\.\s+(.*)$")
+
+    questions: list[dict[str, Any]] = []
+    current_q: dict[str, Any] | None = None
+    current_opt: str | None = None
+    last_num = 0
+
+    def flush_q() -> None:
+        nonlocal current_q, current_opt
+        if current_q is not None:
+            current_q["stem"] = re.sub(r"\s+", " ", " ".join(current_q["stem_lines"])).strip()
+            opts = {
+                k: re.sub(r"\s+", " ", " ".join(v)).strip()
+                for k, v in current_q["opt_lines"].items()
+            }
+            is_matching = bool(re.match(r"^Match\b", current_q["stem"], re.IGNORECASE))
+            questions.append({
+                "question_num": current_q["question_num"],
+                "question_type": "matching" if is_matching else "mcq",
+                "stem": current_q["stem"],
+                "options": opts,
+                "has_figure_ref": bool(FIGURE_RX.search(current_q["stem"])),
+            })
+        current_q = None
+        current_opt = None
+
+    for line in lines:
+        stripped = line.strip()
+        if not stripped:
+            continue
+
+        qm = q_start_rx.match(line)
+        if qm:
+            num = int(qm.group(1))
+            rest = qm.group(2).strip()
+            # Guard against stray numbers inside prose/options:
+            # Accept if first question (num==1) or sequential/near-sequential (> last_num and <= last_num + 5)
+            # or if we aren't inside an option yet or already collected >=2 options on previous Q.
+            prev_opts_count = len(current_q["opt_lines"]) if current_q else 0
+            is_plausible = (
+                (last_num == 0 and num == 1)
+                or (num > last_num and num <= last_num + 5 and (current_q is None or prev_opts_count >= 2))
+                or (num == last_num + 1)
+            )
+            if is_plausible:
+                flush_q()
+                last_num = num
+                current_q = {
+                    "question_num": num,
+                    "stem_lines": [rest] if rest else [],
+                    "opt_lines": {},
+                }
+                continue
+
+        if current_q is not None:
+            om = opt_start_rx.match(line)
+            if om:
+                letter = om.group(1)
+                # Ensure option letters progress reasonably (A first, or next letter)
+                existing = current_q["opt_lines"]
+                expected_letters = "ABCDEF"
+                next_idx = len(existing)
+                if next_idx < len(expected_letters) and letter == expected_letters[next_idx]:
+                    current_opt = letter
+                    existing[letter] = [om.group(2).strip()] if om.group(2).strip() else []
+                    continue
+
+            if current_opt is not None:
+                current_q["opt_lines"][current_opt].append(stripped)
+            else:
+                current_q["stem_lines"].append(stripped)
+
+    flush_q()
+    return questions
+
+
+def parse_chapple_answers(text: str) -> dict[int, dict[str, str]]:
+    """Parse Sybex/Chapple answer key format: '1. C. Explanation...' or matching answers."""
+    answers: dict[int, dict[str, str]] = {}
+    ans_rx = re.compile(r"^\s*(\d{1,3})\.\s+([A-F])(?:\.|,|\s)\s*(.*)$")
+    multi_rx = re.compile(r"^\s*(\d{1,3})\.\s+([A-F](?:\s*,\s*[A-F])+)\.?\s*(.*)$")
+    any_num_rx = re.compile(r"^\s*(\d{1,3})\.\s+(.*)$")
+
+    current_num: int | None = None
+    current_letter: str | None = None
+    buf: list[str] = []
+    last_num = 0
+
+    def flush() -> None:
+        nonlocal current_num, current_letter, buf
+        if current_num is not None:
+            answers[current_num] = {
+                "correct_option": current_letter,
+                "explanation": re.sub(r"\s+", " ", " ".join(buf)).strip(),
+            }
+        current_num = None
+        current_letter = None
+        buf = []
+
+    for line in text.split("\n"):
+        s = line.strip()
+        if not s:
+            continue
+        mm = multi_rx.match(line)
+        am = ans_rx.match(line)
+        m = mm or am
+        if m:
+            num = int(m.group(1))
+            if (last_num == 0 and num == 1) or (num > last_num and num <= last_num + 5):
+                flush()
+                last_num = num
+                current_num = num
+                current_letter = re.sub(r"\s+", "", m.group(2)).upper()
+                rest = m.group(3).strip()
+                buf = [rest] if rest else []
+                continue
+        else:
+            # Handle matching-question answer blocks (e.g., "100. 1-B, 2-A...") where next sequential number appears
+            gm = any_num_rx.match(line)
+            if gm and int(gm.group(1)) == last_num + 1:
+                flush()
+                last_num = int(gm.group(1))
+                current_num = last_num
+                current_letter = None
+                buf = [gm.group(2).strip()] if gm.group(2).strip() else []
+                continue
+        if current_num is not None:
+            buf.append(s)
+    flush()
+    return answers
+
+
+def parse_companion_answers(text: str) -> dict[int, dict[str, str]]:
+    """Parse Companion answer format: '1.\\nAnswer: B. ...\\nExplanation: ...'."""
+    lines = text.split("\n")
+    # Merge standalone '1.' with 'Answer: ...' if split
+    merged: list[str] = []
+    i = 0
+    while i < len(lines):
+        s = lines[i].strip()
+        if re.match(r"^\d{1,3}\.$", s) and i + 1 < len(lines):
+            nxt = lines[i + 1].strip()
+            if nxt.startswith("Answer"):
+                merged.append(f"{s} {nxt}")
+                i += 2
+                continue
+        merged.append(lines[i])
+        i += 1
+
+    # Also handle 'Answer:\nA. ...'
+    merged2: list[str] = []
+    i = 0
+    while i < len(merged):
+        s = merged[i].strip()
+        if re.match(r"^(?:\d{1,3}\.\s+)?Answer:\s*$", s) and i + 1 < len(merged):
+            nxt = merged[i + 1].strip()
+            merged2.append(f"{s} {nxt}")
+            i += 2
+            continue
+        merged2.append(merged[i])
+        i += 1
+
+    ans_rx = re.compile(r"^\s*(\d{1,3})\.\s*Answer:\s*([A-F])(?:\.|,|\b)\s*(.*)$", re.IGNORECASE)
+    answers: dict[int, dict[str, str]] = {}
+    current_num: int | None = None
+    current_letter = ""
+    buf: list[str] = []
+    last_num = 0
+
+    def flush() -> None:
+        nonlocal current_num, current_letter, buf
+        if current_num is not None:
+            full = re.sub(r"\s+", " ", " ".join(buf)).strip()
+            # Clean leading "Explanation:" label if desired, keep full context
+            answers[current_num] = {
+                "correct_option": current_letter,
+                "explanation": full,
+            }
+        current_num = None
+        current_letter = ""
+        buf = []
+
+    for line in merged2:
+        s = line.strip()
+        if not s:
+            continue
+        m = ans_rx.match(line)
+        if m:
+            num = int(m.group(1))
+            if (last_num == 0 and num == 1) or (num > last_num and num <= last_num + 5):
+                flush()
+                last_num = num
+                current_num = num
+                current_letter = m.group(2).upper()
+                rest = m.group(3).strip()
+                buf = [rest] if rest else []
+                continue
+        if current_num is not None:
+            buf.append(s)
+    flush()
+    return answers
+
+
+def extract_osg() -> dict[str, Any]:
+    """Extract OSG 10ed chapters, Study Essentials, Review Questions, Assessment Test, and key terms."""
+    pdf_path = find_pdf("*Study Guide 10ed*.pdf")
+    doc = pymupdf.open(pdf_path)
+    toc = doc.get_toc()
+
+    # Locate Chapter 1..21, Assessment Test, Answers to Assessment Test, Appendix A, Appendix B
+    l1_entries = [(title, page) for lvl, title, page in toc if lvl == 1]
+    l2_entries = [(title, page) for lvl, title, page in toc if lvl == 2]
+
+    def find_page(entries: list[tuple[str, int]], prefix: str) -> int:
+        for t, p in entries:
+            if t.lower().startswith(prefix.lower()):
+                return p
+        raise ValueError(f"Could not find TOC entry starting with {prefix!r}")
+
+    assess_start = find_page(l2_entries, "Assessment Test")
+    assess_ans_start = find_page(l2_entries, "Answers to Assessment Test")
+    app_a_start = find_page(l1_entries, "Appendix A")
+    app_b_start = find_page(l1_entries, "Appendix B")
+
+    chapters_meta: list[dict[str, Any]] = []
+    chap_entries: list[tuple[int, str, int]] = []
+    for t, p in l1_entries:
+        m = re.match(r"^Chapter\s+(\d+):\s*(.+)$", t)
+        if m:
+            chap_entries.append((int(m.group(1)), m.group(2).strip(), p))
+
+    exam_essentials: list[dict[str, Any]] = []
+    review_questions: list[dict[str, Any]] = []
+    glossary_terms: list[dict[str, Any]] = []
+
+    # 1. Assessment Test
+    assess_q_text = get_pages_text(doc, assess_start, assess_ans_start - 1)
+    # Trim up to "Assessment Test" header if present
+    at_idx = assess_q_text.find("Assessment Test")
+    if at_idx != -1:
+        assess_q_text = assess_q_text[at_idx:]
+    assess_a_text = get_pages_text(doc, assess_ans_start, chap_entries[0][2] - 1)
+    aa_idx = assess_a_text.find("Answers to Assessment Test")
+    if aa_idx != -1:
+        assess_a_text = assess_a_text[aa_idx:]
+
+    assess_qs = parse_mc_questions(assess_q_text)
+    assess_ans = parse_chapple_answers(assess_a_text)
+    for q in assess_qs:
+        a = assess_ans.get(q["question_num"], {})
+        review_questions.append({
+            "id": f"osg-assess-{q['question_num']:03d}",
+            "source": "OSG_10ED",
+            "section": "Assessment Test",
+            "chapter": 0,
+            "domain_id": None,
+            "question_num": q["question_num"],
+            "stem": q["stem"],
+            "options": q["options"],
+            "correct_option": a.get("correct_option"),
+            "explanation": a.get("explanation", ""),
+            "has_figure_ref": q["has_figure_ref"],
+        })
+
+    # 2. Appendix A chapter slices
+    app_a_chapters: list[tuple[int, int]] = []
+    for t, p in l2_entries:
+        if p >= app_a_start and p < app_b_start:
+            m = re.match(r"^Chapter\s+(\d+):", t)
+            if m:
+                app_a_chapters.append((int(m.group(1)), p))
+
+    app_a_ranges: dict[int, tuple[int, int]] = {}
+    for idx, (ch_num, start_p) in enumerate(app_a_chapters):
+        end_p = app_a_chapters[idx + 1][1] - 1 if idx + 1 < len(app_a_chapters) else app_b_start - 1
+        app_a_ranges[ch_num] = (start_p, end_p)
+
+    # 3. Extract Chapters 1..21
+    for idx, (ch_num, title, start_p) in enumerate(chap_entries):
+        end_p = chap_entries[idx + 1][2] - 1 if idx + 1 < len(chap_entries) else app_a_start - 1
+        dom_info = OSG_CHAPTER_DOMAINS[ch_num]
+
+        # Sub-entries for Study Essentials & Review Questions
+        ch_l2 = [(t, p) for t, p in l2_entries if start_p <= p <= end_p]
+        se_page = next((p for t, p in ch_l2 if t.lower() == "study essentials"), None)
+        rq_page = next((p for t, p in ch_l2 if t.lower() == "review questions"), None)
+
+        full_ch_text = get_pages_text(doc, start_p, end_p)
+        (OSG_DIR / f"ch{ch_num:02d}.txt").write_text(full_ch_text, encoding="utf-8")
+
+        chapters_meta.append({
+            "chapter": ch_num,
+            "title": title,
+            "start_page": start_p,
+            "end_page": end_p,
+            "page_count": end_p - start_p + 1,
+            "domain_id": dom_info["domain_id"],
+            "secondary_domain_ids": dom_info["secondary"],
+            "sections": [{"title": t, "page": p} for t, p in ch_l2],
+        })
+
+        # Study Essentials extraction
+        if se_page is not None:
+            se_end = (rq_page if rq_page and rq_page >= se_page else end_p)
+            se_text = get_pages_text(doc, se_page, se_end)
+            m_se = re.search(r"\bStudy Essentials\b", se_text)
+            if m_se:
+                se_body = se_text[m_se.end():]
+                m_stop = re.search(r"\b(Written Lab|Review Questions)\b", se_body)
+                if m_stop:
+                    se_body = se_body[:m_stop.start()]
+                # Split paragraphs into essentials items
+                bullets = [
+                    re.sub(r"\s+", " ", blk).strip()
+                    for blk in re.split(r"\n(?=[A-Z][^\n]{5,})", se_body.strip())
+                    if len(blk.strip()) > 25
+                ]
+                # Fallback line-paragraph splitting if blocks are huge
+                if len(bullets) <= 2:
+                    bullets = [
+                        re.sub(r"\s+", " ", ln).strip()
+                        for ln in se_body.strip().split("\n")
+                        if len(ln.strip()) > 30
+                    ]
+                exam_essentials.append({
+                    "chapter": ch_num,
+                    "title": title,
+                    "domain_id": dom_info["domain_id"],
+                    "bullets": bullets,
+                })
+                # Extract lead-in concept statements as key term candidates
+                for b in bullets:
+                    if "." in b[:160]:
+                        lead, rest = b.split(".", 1)
+                        if 10 <= len(lead) <= 140 and len(rest.strip()) >= 20:
+                            glossary_terms.append({
+                                "chapter": ch_num,
+                                "domain_id": dom_info["domain_id"],
+                                "term_or_objective": lead.strip(),
+                                "definition": rest.strip(),
+                            })
+
+        # Review Questions extraction
+        if rq_page is not None:
+            rq_text = get_pages_text(doc, rq_page, end_p)
+            m_rq = re.search(r"\bReview Questions\b", rq_text)
+            if m_rq:
+                rq_text = rq_text[m_rq.end():]
+            ch_qs = parse_mc_questions(rq_text)
+            ans_range = app_a_ranges.get(ch_num)
+            ch_ans: dict[int, dict[str, str]] = {}
+            if ans_range:
+                ans_text = get_pages_text(doc, ans_range[0], ans_range[1])
+                ch_ans = parse_chapple_answers(ans_text)
+
+            for q in ch_qs:
+                a = ch_ans.get(q["question_num"], {})
+                review_questions.append({
+                    "id": f"osg-ch{ch_num:02d}-q{q['question_num']:03d}",
+                    "source": "OSG_10ED",
+                    "section": f"Chapter {ch_num}: {title}",
+                    "chapter": ch_num,
+                    "domain_id": dom_info["domain_id"],
+                    "question_num": q["question_num"],
+                    "stem": q["stem"],
+                    "options": q["options"],
+                    "correct_option": a.get("correct_option"),
+                    "explanation": a.get("explanation", ""),
+                    "has_figure_ref": q["has_figure_ref"],
+                })
+
+    doc.close()
+
+    (OSG_DIR / "toc.json").write_text(json.dumps(chapters_meta, indent=2, ensure_ascii=False), encoding="utf-8")
+    (OSG_DIR / "exam_essentials.json").write_text(json.dumps(exam_essentials, indent=2, ensure_ascii=False), encoding="utf-8")
+    (OSG_DIR / "osg_review_questions.json").write_text(json.dumps(review_questions, indent=2, ensure_ascii=False), encoding="utf-8")
+    (OSG_DIR / "osg_glossary.json").write_text(json.dumps(glossary_terms, indent=2, ensure_ascii=False), encoding="utf-8")
+
+    return {
+        "chapters": len(chapters_meta),
+        "exam_essentials_sections": len(exam_essentials),
+        "exam_essentials_bullets": sum(len(x["bullets"]) for x in exam_essentials),
+        "glossary_items": len(glossary_terms),
+        "questions": review_questions,
+    }
+
+
+def extract_opt() -> list[dict[str, Any]]:
+    """Extract Official Practice Tests 4th Ed (Domains 1-8 + Practice Tests 1-4)."""
+    pdf_path = find_pdf("*Practice Tests 4ed*.pdf")
+    doc = pymupdf.open(pdf_path)
+    toc = doc.get_toc()
+
+    l1 = [(t, p) for lvl, t, p in toc if lvl == 1]
+    l2 = [(t, p) for lvl, t, p in toc if lvl == 2]
+
+    app_start = next(p for t, p in l1 if t.lower().startswith("appendix"))
+    index_start = next(p for t, p in l1 if t.lower() == "index")
+
+    q_chapters: list[tuple[int, str, int, int]] = []
+    ch_l1 = [(t, p) for t, p in l1 if re.match(r"^Chapter\s+(\d+):", t)]
+    for idx, (t, start_p) in enumerate(ch_l1):
+        ch_num = int(re.match(r"^Chapter\s+(\d+):", t).group(1))
+        end_p = ch_l1[idx + 1][1] - 1 if idx + 1 < len(ch_l1) else app_start - 1
+        q_chapters.append((ch_num, t, start_p, end_p))
+
+    a_chapters_raw = [(t, p) for t, p in l2 if app_start <= p < index_start and re.match(r"^Chapter\s+(\d+):", t)]
+    a_ranges: dict[int, tuple[int, int]] = {}
+    for idx, (t, start_p) in enumerate(a_chapters_raw):
+        ch_num = int(re.match(r"^Chapter\s+(\d+):", t).group(1))
+        end_p = a_chapters_raw[idx + 1][1] - 1 if idx + 1 < len(a_chapters_raw) else index_start - 1
+        a_ranges[ch_num] = (start_p, end_p)
+
+    all_questions: list[dict[str, Any]] = []
+    for ch_num, title, start_p, end_p in q_chapters:
+        domain_id = ch_num if 1 <= ch_num <= 8 else None
+        q_text = get_pages_text(doc, start_p, end_p)
+        qs = parse_mc_questions(q_text)
+
+        ans_map: dict[int, dict[str, str]] = {}
+        if ch_num in a_ranges:
+            a_text = get_pages_text(doc, a_ranges[ch_num][0], a_ranges[ch_num][1])
+            ans_map = parse_chapple_answers(a_text)
+
+        tag = f"d{domain_id}" if domain_id else f"pt{ch_num - 8}"
+        for q in qs:
+            a = ans_map.get(q["question_num"], {})
+            all_questions.append({
+                "id": f"opt-{tag}-{q['question_num']:03d}",
+                "source": "OPT_4ED",
+                "section": title,
+                "chapter": ch_num,
+                "domain_id": domain_id,
+                "question_num": q["question_num"],
+                "question_type": q["question_type"],
+                "stem": q["stem"],
+                "options": q["options"],
+                "correct_option": a.get("correct_option"),
+                "explanation": a.get("explanation", ""),
+                "has_figure_ref": q["has_figure_ref"],
+            })
+
+    doc.close()
+    (EXTRACTED_DIR / "opt_questions.json").write_text(
+        json.dumps(all_questions, indent=2, ensure_ascii=False), encoding="utf-8"
+    )
+    return all_questions
+
+
+def extract_companion() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Extract Companion 2024 domain/strategy prose and 1000+ practice questions."""
+    pdf_path = find_pdf("*Certification Companion*.pdf")
+    doc = pymupdf.open(pdf_path)
+    toc = doc.get_toc()
+    l1 = [(t, p) for lvl, t, p in toc if lvl == 1]
+
+    # Chapters 3..10 correspond to Domains 1..8
+    chap_domain_map = {3: 1, 4: 2, 5: 3, 6: 4, 7: 5, 8: 6, 9: 7, 10: 8}
+
+    questions: list[dict[str, Any]] = []
+    strategies: list[dict[str, Any]] = []
+
+    for idx, (title, start_p) in enumerate(l1):
+        end_p = l1[idx + 1][1] - 1 if idx + 1 < len(l1) else len(doc)
+        m = re.match(r"^(\d+)\.\s+(.+)$", title)
+        if not m:
+            continue
+        ch_num = int(m.group(1))
+        ch_title = m.group(2).strip()
+        domain_id = chap_domain_map.get(ch_num)
+
+        full_text = get_pages_text(doc, start_p, end_p)
+        # Strip Springer copyright/DOI footer noise
+        full_text = re.sub(r"©\s*Mohamed Aly Bouke\s*\d{4}.*?(\n|$)", "\n", full_text)
+        full_text = re.sub(r"https://doi\.org/\S+", "", full_text)
+
+        # Split at standalone "Answers" heading
+        ans_split = re.split(r"(?m)^\s*Answers\s*$", full_text, maxsplit=1)
+        prose_and_q = ans_split[0]
+        ans_text = ans_split[1] if len(ans_split) > 1 else ""
+
+        # Extract questions where Q1 starts: test candidate '1.' markers and pick the one yielding the full quiz
+        if ans_text:
+            best_qs: list[dict[str, Any]] = []
+            best_pos: int | None = None
+            for cand in re.finditer(r"(?m)^\s*1\.(?:\s+|\s*\n)\S", prose_and_q):
+                sub_qs = parse_mc_questions(prose_and_q[cand.start():], allow_newline_after_num=True)
+                if len(sub_qs) > len(best_qs):
+                    best_qs = sub_qs
+                    best_pos = cand.start()
+
+            prose_chunk = prose_and_q[:best_pos].strip() if best_pos is not None else prose_and_q.strip()
+            if ch_num in (1, 2, 11, 12) and prose_chunk:
+                strategies.append({
+                    "chapter": ch_num,
+                    "title": ch_title,
+                    "text": prose_chunk,
+                })
+
+            if best_qs:
+                ans_map = parse_companion_answers(ans_text)
+                for q in best_qs:
+                    a = ans_map.get(q["question_num"], {})
+                    questions.append({
+                        "id": f"comp-ch{ch_num:02d}-{q['question_num']:03d}",
+                        "source": "COMPANION_2024",
+                        "section": f"Chapter {ch_num}: {ch_title}",
+                        "chapter": ch_num,
+                        "domain_id": domain_id,
+                        "question_num": q["question_num"],
+                        "question_type": q["question_type"],
+                        "stem": q["stem"],
+                        "options": q["options"],
+                        "correct_option": a.get("correct_option"),
+                        "explanation": a.get("explanation", ""),
+                        "has_figure_ref": q["has_figure_ref"],
+                    })
+        else:
+            if ch_num in (1, 2, 11, 12):
+                strategies.append({
+                    "chapter": ch_num,
+                    "title": ch_title,
+                    "text": prose_and_q.strip(),
+                })
+
+    doc.close()
+    (EXTRACTED_DIR / "companion_questions.json").write_text(
+        json.dumps(questions, indent=2, ensure_ascii=False), encoding="utf-8"
+    )
+    (EXTRACTED_DIR / "companion_strategies.json").write_text(
+        json.dumps(strategies, indent=2, ensure_ascii=False), encoding="utf-8"
+    )
+    return questions, strategies
+
+
+def audit_question_set(name: str, qs: list[dict[str, Any]]) -> dict[str, Any]:
+    total = len(qs)
+    mc_qs = [q for q in qs if q.get("question_type", "mcq") == "mcq"]
+    matching_qs = [q for q in qs if q.get("question_type") == "matching"]
+    missing_opts = [q["id"] for q in mc_qs if len(q.get("options", {})) < 4]
+    missing_key = [q["id"] for q in mc_qs if not q.get("correct_option")]
+    missing_expl = [q["id"] for q in qs if not (q.get("explanation") or "").strip()]
+    figure_refs = [q["id"] for q in qs if q.get("has_figure_ref")]
+    by_domain: dict[str, int] = {}
+    for q in qs:
+        dk = str(q["domain_id"]) if q["domain_id"] is not None else "unclassified_mixed"
+        by_domain[dk] = by_domain.get(dk, 0) + 1
+
+    complete = sum(
+        1
+        for q in mc_qs
+        if len(q.get("options", {})) >= 4 and q.get("correct_option") and (q.get("explanation") or "").strip()
+    )
+    mc_total = len(mc_qs)
+    pct_complete = round((complete / mc_total * 100), 2) if mc_total else 0.0
+    return {
+        "dataset": name,
+        "total": total,
+        "mcq_total": mc_total,
+        "matching_total": len(matching_qs),
+        "complete": complete,
+        "completeness_pct": pct_complete,
+        "missing_options_count": len(missing_opts),
+        "missing_options_ids": missing_opts[:25],
+        "missing_answer_key_count": len(missing_key),
+        "missing_answer_key_ids": missing_key[:25],
+        "missing_explanation_count": len(missing_expl),
+        "missing_explanation_ids": missing_expl[:25],
+        "figure_ref_count": len(figure_refs),
+        "by_domain": by_domain,
+    }
+
+
+def main() -> None:
+    OSG_DIR.mkdir(parents=True, exist_ok=True)
+    osg_res = extract_osg()
+    opt_qs = extract_opt()
+    comp_qs, comp_strats = extract_companion()
+
+    osg_qs = osg_res["questions"]
+    audit = {
+        "osg_summary": {
+            "chapters": osg_res["chapters"],
+            "exam_essentials_sections": osg_res["exam_essentials_sections"],
+            "exam_essentials_bullets": osg_res["exam_essentials_bullets"],
+            "glossary_items": osg_res["glossary_items"],
+        },
+        "companion_strategies_chapters": len(comp_strats),
+        "question_audits": [
+            audit_question_set("OSG_10ED", osg_qs),
+            audit_question_set("OPT_4ED", opt_qs),
+            audit_question_set("COMPANION_2024", comp_qs),
+        ],
+        "samples": {
+            "osg_review_q": osg_qs[20:22] if len(osg_qs) > 21 else osg_qs[:2],
+            "opt_domain_q": opt_qs[:2],
+            "opt_practice_test_q": [q for q in opt_qs if q["domain_id"] is None][:2],
+            "companion_q": comp_qs[:2],
+        },
+    }
+
+    (EXTRACTED_DIR / "audit_report.json").write_text(
+        json.dumps(audit, indent=2, ensure_ascii=False), encoding="utf-8"
+    )
+
+    print("=== EXTRACTION SUMMARY ===")
+    print(f"OSG: {osg_res['chapters']} chapters | {osg_res['exam_essentials_sections']} Study Essentials sections ({osg_res['exam_essentials_bullets']} bullets) | {osg_res['glossary_items']} key-term leads")
+    print(f"Companion strategy chapters: {len(comp_strats)}")
+    for qa in audit["question_audits"]:
+        print(
+            f"- {qa['dataset']}: total={qa['total']} (mcq={qa['mcq_total']}, matching={qa['matching_total']}) | "
+            f"complete={qa['complete']}/{qa['mcq_total']} ({qa['completeness_pct']}%) | "
+            f"missing_opts={qa['missing_options_count']} | missing_key={qa['missing_answer_key_count']} | "
+            f"missing_expl={qa['missing_explanation_count']} | fig_refs={qa['figure_ref_count']}"
+        )
+        if qa["missing_options_ids"] or qa["missing_answer_key_ids"]:
+            print(f"    sample missing_opts={qa['missing_options_ids'][:10]} missing_key={qa['missing_answer_key_ids'][:10]}")
+
+
+if __name__ == "__main__":
+    main()

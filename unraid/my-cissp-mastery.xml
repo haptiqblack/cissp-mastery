@@ -1,0 +1,25 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>cissp-mastery</Name>
+  <Repository>ghcr.io/haptiqblack/cissp-mastery:latest</Repository>
+  <Registry>https://ghcr.io/</Registry>
+  <Network>bridge</Network>
+  <Privileged>false</Privileged>
+  <Support>https://github.com/haptiqblack/cissp-mastery</Support>
+  <Project>https://github.com/haptiqblack/cissp-mastery</Project>
+  <Overview>Self-hosted CISSP 2024 Learning, FSRS Spaced Repetition, and CAT Adaptive Exam Simulator PWA.</Overview>
+  <Category>Productivity: Tools:</Category>
+  <WebUI>http://[IP]:[PORT:8430]</WebUI>
+  <ExtraParams/>
+  <PostArgs/>
+  <DateInstalled/>
+  <DonateText/>
+  <DonateLink/>
+  <Requires/>
+  <Config Name="WebUI Port" Target="3000" Default="8430" Mode="tcp" Description="Web UI and API port" Type="Port" Display="always" Required="true" Mask="false">8430</Config>
+  <Config Name="App Data Directory" Target="/data" Default="/mnt/user/appdata/cissp-mastery" Mode="rw" Description="Persistent SQLite DB, /data/seed/content-pack.json, and daily backups" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/cissp-mastery</Config>
+  <Config Name="Enable Authentication" Target="AUTH_ENABLED" Default="true" Mode="" Description="Require single-user password login (recommended for remote access)" Type="Variable" Display="always" Required="true" Mask="false">true</Config>
+  <Config Name="Trust Reverse Proxy Headers" Target="TRUST_PROXY" Default="true" Mode="" Description="Enable when behind NginxProxyManager or Cloudflared Tunnel" Type="Variable" Display="always" Required="true" Mask="false">true</Config>
+  <Config Name="Timezone" Target="TZ" Default="America/Denver" Mode="" Description="Container timezone" Type="Variable" Display="always" Required="false" Mask="false">America/Denver</Config>
+  <Config Name="Optional Gemini API Key" Target="GEMINI_API_KEY" Default="" Mode="" Description="Optional: leave blank for zero-cost offline mode, or set to enable the AI Tutor globally" Type="Variable" Display="always" Required="false" Mask="true"/>
+</Container>

@@ -15,6 +15,7 @@
     "typecheck": "npm run typecheck -w shared && npm run typecheck -w server",
     "feedback": "node scripts/feedback-cli.mjs",
     "feedback:list": "node scripts/feedback-cli.mjs list",
-    "feedback:pull": "node scripts/feedback-cli.mjs list --status open --download-attachments"
+    "feedback:pull": "node scripts/feedback-cli.mjs list --status open --download-attachments",
+    "content:push": "node scripts/feedback-cli.mjs push-pack"
   }
 }

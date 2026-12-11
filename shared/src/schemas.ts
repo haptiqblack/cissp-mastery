@@ -118,6 +118,7 @@ export const AuthChangePasswordSchema = z.object({
 export const StudyProfileUpdateSchema = z.object({
   targetExamDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
   dailyMinutesGoal: z.number().int().min(10).max(360).optional(),
+  dailyCardsGoal: z.number().int().min(5).max(200).optional(),
   weeklyExamDay: z.number().int().min(0).max(6).optional(),
   fsrsRetention: z.number().min(0.8).max(0.97).optional(),
 });

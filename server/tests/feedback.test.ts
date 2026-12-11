@@ -155,6 +155,29 @@ describe('Feedback Capture, Scoped Agent Bearer Auth & Copyright-Safe GitHub Mir
       expect(resolveBody.item.resolvedCommit).toBe('abc1234');
       expect(resolveBody.item.resolvedAt).toBeTruthy();
 
+      // 5b. Daily cards goal setting + dueFlashcards progress + scoped Bearer import
+      const setGoalRes = await app.request('/api/settings', {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json', cookie: cookiePair },
+        body: JSON.stringify({ dailyCardsGoal: 30 }),
+      });
+      expect(setGoalRes.status).toBe(200);
+
+      const dueRes = await app.request('/api/flashcards/due?limit=5', {
+        headers: { cookie: cookiePair },
+      });
+      expect(dueRes.status).toBe(200);
+      const dueBody = (await dueRes.json()) as { todayReviewed: number; dailyCardsGoal: number };
+      expect(dueBody.dailyCardsGoal).toBe(30);
+      expect(dueBody.todayReviewed).toBe(0);
+
+      const importBearerRes = await app.request('/api/admin/import', {
+        method: 'POST',
+        headers: { ...bearerHeaders, 'content-type': 'application/json' },
+        body: JSON.stringify(pack),
+      });
+      expect(importBearerRes.status).toBe(200);
+
       // 6. Revoking token immediately blocks Bearer access
       const revokeRes = await app.request('/api/settings/feedback/agent-token', {
         method: 'DELETE',

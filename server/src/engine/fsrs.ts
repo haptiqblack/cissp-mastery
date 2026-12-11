@@ -25,6 +25,19 @@ function getRetentionTarget(db: DatabaseSync): number {
   return row?.fsrs_retention ?? 0.9;
 }
 
+function getDailyCardProgress(db: DatabaseSync, todayStr: string): { todayReviewed: number; dailyCardsGoal: number } {
+  const actRow = db
+    .prepare('SELECT cards_reviewed FROM daily_activity WHERE date = ?')
+    .get(todayStr) as { cards_reviewed: number } | undefined;
+  const profRow = db
+    .prepare('SELECT daily_cards_goal FROM study_profile WHERE id = 1')
+    .get() as { daily_cards_goal: number } | undefined;
+  return {
+    todayReviewed: actRow?.cards_reviewed ?? 0,
+    dailyCardsGoal: profRow?.daily_cards_goal ?? 25,
+  };
+}
+
 function makeScheduler(retention: number) {
   return fsrs(generatorParameters({ request_retention: retention, enable_fuzz: false }));
 }
@@ -91,6 +104,8 @@ export function recordFsrsReview(
   state: number;
   reps: number;
   lapses: number;
+  todayReviewed: number;
+  dailyCardsGoal: number;
 } {
   const row = db
     .prepare('SELECT * FROM fsrs_states WHERE entity_type = ? AND entity_id = ?')
@@ -161,12 +176,15 @@ export function recordFsrsReview(
     throw err;
   }
 
+  const progress = getDailyCardProgress(db, today);
   return {
     nextDue: dueIso,
     intervalLabel: formatIntervalLabel(now, updated.due),
     state: updated.state,
     reps: updated.reps,
     lapses: updated.lapses,
+    todayReviewed: progress.todayReviewed,
+    dailyCardsGoal: progress.dailyCardsGoal,
   };
 }
 
@@ -210,7 +228,13 @@ export interface FlashcardStudyItem {
 export function getDueFlashcards(
   db: DatabaseSync,
   opts: { domainId?: number; limit?: number; includeNew?: boolean; now?: Date },
-): { items: FlashcardStudyItem[]; dueTotal: number; newTotal: number } {
+): {
+  items: FlashcardStudyItem[];
+  dueTotal: number;
+  newTotal: number;
+  todayReviewed: number;
+  dailyCardsGoal: number;
+} {
   const now = opts.now ?? new Date();
   const nowIso = now.toISOString();
   const limit = opts.limit ?? 25;
@@ -328,10 +352,13 @@ export function getDueFlashcards(
     })),
   ];
 
+  const progress = getDailyCardProgress(db, nowIso.slice(0, 10));
   return {
     items,
     dueTotal: dueCountRow.cnt,
     newTotal: newCountRow.cnt,
+    todayReviewed: progress.todayReviewed,
+    dailyCardsGoal: progress.dailyCardsGoal,
   };
 }
 

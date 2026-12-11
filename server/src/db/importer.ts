@@ -158,6 +158,23 @@ export function importContentPack(
       );
     }
 
+    // Prune retired/removed flashcards (and their FSRS states) while preserving FSRS states for surviving cards
+    const incomingCardSlugs = new Set(pack.flashcards.map((fc) => fc.slug));
+    const existingCards = db.prepare('SELECT id, slug FROM flashcards').all() as Array<{
+      id: number;
+      slug: string;
+    }>;
+    const deleteCardFsrs = db.prepare(
+      "DELETE FROM fsrs_states WHERE entity_type = 'flashcard' AND entity_id = ?",
+    );
+    const deleteCard = db.prepare('DELETE FROM flashcards WHERE id = ?');
+    for (const row of existingCards) {
+      if (!incomingCardSlugs.has(row.slug)) {
+        deleteCardFsrs.run(row.id);
+        deleteCard.run(row.id);
+      }
+    }
+
     for (const q of pack.questions) {
       const lessonId = lessonIdMap.get(q.lesson_slug);
       if (!lessonId) {

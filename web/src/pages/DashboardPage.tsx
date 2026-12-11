@@ -3,6 +3,7 @@ import {
   ArrowRight,
   BookOpen,
   Calendar,
+  CheckCircle2,
   ClipboardCheck,
   Flame,
   Layers,
@@ -57,6 +58,11 @@ export function DashboardPage() {
     100,
     Math.round((mission.todayProgress.minutesStudied / Math.max(1, mission.dailyMinutesGoal)) * 100),
   );
+  const dailyCardsGoal = mission.dailyCardsGoal ?? 25;
+  const cardsReviewedToday = mission.todayProgress.cardsReviewed;
+  const cardsGoalMet = cardsReviewedToday >= dailyCardsGoal;
+  const cardsGoalPct = Math.min(100, Math.round((cardsReviewedToday / Math.max(1, dailyCardsGoal)) * 100));
+  const cardsRemainingToday = Math.max(0, dailyCardsGoal - cardsReviewedToday);
 
   return (
     <div className="space-y-6">
@@ -201,26 +207,53 @@ export function DashboardPage() {
         </h2>
         <div className="grid md:grid-cols-3 gap-4">
           {/* Step 1: SRS Flashcards */}
-          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 flex flex-col justify-between">
+          <div
+            className={`rounded-2xl border p-5 flex flex-col justify-between transition ${
+              cardsGoalMet
+                ? 'border-emerald-500/40 bg-emerald-500/5 dark:bg-emerald-950/20'
+                : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900'
+            }`}
+          >
             <div>
               <div className="flex items-center justify-between mb-3">
                 <span className="text-xs font-bold uppercase text-emerald-600 dark:text-emerald-400">
                   1. Memory Lock (FSRS)
                 </span>
-                <Layers className="w-4 h-4 text-emerald-500" />
+                {cardsGoalMet ? (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 text-[11px] font-bold">
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    <span>Done for Today</span>
+                  </span>
+                ) : (
+                  <Layers className="w-4 h-4 text-emerald-500" />
+                )}
               </div>
               <div className="text-lg font-bold">
-                {mission.queueCounts.dueFlashcards} Due • {mission.queueCounts.newFlashcards} New
+                {cardsGoalMet
+                  ? `${cardsReviewedToday} / ${dailyCardsGoal} Reviewed Today`
+                  : `${cardsRemainingToday} left for today (${cardsReviewedToday}/${dailyCardsGoal})`}
               </div>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1.5">
-                Clear your spaced-repetition queue to lock formulas, models, and laws into long-term memory.
+              <div className="w-full h-1.5 rounded-full bg-slate-100 dark:bg-slate-800 mt-2 overflow-hidden">
+                <div
+                  className="h-full bg-emerald-500 rounded-full transition-all"
+                  style={{ width: `${cardsGoalPct}%` }}
+                />
+              </div>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-2">
+                {cardsGoalMet
+                  ? `Daily goal complete! ${mission.queueCounts.dueFlashcards} due • ${mission.queueCounts.newFlashcards} new available for bonus review.`
+                  : `${mission.queueCounts.dueFlashcards} due • ${mission.queueCounts.newFlashcards} new in your spaced-repetition queue.`}
               </p>
             </div>
             <Link
               to="/flashcards"
-              className="mt-4 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition"
+              className={`mt-4 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs font-semibold transition ${
+                cardsGoalMet
+                  ? 'border border-emerald-500/40 bg-emerald-600/15 hover:bg-emerald-600/25 text-emerald-700 dark:text-emerald-300'
+                  : 'bg-emerald-600 hover:bg-emerald-500 text-white'
+              }`}
             >
-              <span>Review Flashcards</span>
+              <span>{cardsGoalMet ? 'Review Bonus Cards' : 'Review Flashcards'}</span>
               <ArrowRight className="w-3.5 h-3.5" />
             </Link>
           </div>

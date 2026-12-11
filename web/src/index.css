@@ -93,3 +93,36 @@ a,
 mark {
   @apply bg-amber-300/60 dark:bg-amber-500/30 text-inherit px-0.5 rounded;
 }
+
+/* Flashcard Markdown prose (scannable bullets & emphasized terms) */
+.flashcard-prose p {
+  @apply leading-relaxed text-slate-700 dark:text-slate-200 my-1.5 first:mt-0 last:mb-0;
+}
+
+.flashcard-prose ul {
+  @apply list-disc pl-5 space-y-2 my-2 first:mt-0 last:mb-0 text-slate-700 dark:text-slate-200;
+}
+
+.flashcard-prose ol {
+  @apply list-decimal pl-5 space-y-2 my-2 first:mt-0 last:mb-0 text-slate-700 dark:text-slate-200;
+}
+
+.flashcard-prose li {
+  @apply leading-relaxed;
+}
+
+.flashcard-prose strong {
+  @apply font-semibold text-slate-900 dark:text-white;
+}
+
+.flashcard-prose code {
+  @apply px-1.5 py-0.5 rounded bg-slate-200/70 dark:bg-slate-800 text-indigo-700 dark:text-indigo-300 text-[13px] font-mono;
+}
+
+.flashcard-front-prose p {
+  @apply m-0 leading-snug;
+}
+
+.flashcard-front-prose strong {
+  @apply text-indigo-600 dark:text-indigo-400 font-bold;
+}

@@ -11,6 +11,7 @@ export function SettingsPage() {
   const [settings, setSettings] = useState<SettingsResponse | null>(null);
   const [examDate, setExamDate] = useState('');
   const [dailyMins, setDailyMins] = useState(45);
+  const [dailyCards, setDailyCards] = useState(25);
   const [weeklyDay, setWeeklyDay] = useState(0);
   const [retention, setRetention] = useState(0.9);
   const [geminiInput, setGeminiInput] = useState('');
@@ -24,6 +25,7 @@ export function SettingsPage() {
     setSettings(s);
     setExamDate(s.targetExamDate ?? '');
     setDailyMins(s.dailyMinutesGoal);
+    setDailyCards(s.dailyCardsGoal ?? 25);
     setWeeklyDay(s.weeklyExamDay);
     setRetention(s.fsrsRetention);
   }, []);
@@ -48,6 +50,7 @@ export function SettingsPage() {
       await api.updateSettings({
         targetExamDate: examDate.trim() ? examDate.trim() : null,
         dailyMinutesGoal: dailyMins,
+        dailyCardsGoal: dailyCards,
         weeklyExamDay: weeklyDay,
         fsrsRetention: retention,
       });
@@ -159,6 +162,17 @@ export function SettingsPage() {
               max={360}
               value={dailyMins}
               onChange={(e) => setDailyMins(Number(e.target.value))}
+              className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-sm"
+            />
+          </div>
+          <div>
+            <label className="block font-semibold text-slate-500 mb-1">Daily Flashcards Goal</label>
+            <input
+              type="number"
+              min={5}
+              max={200}
+              value={dailyCards}
+              onChange={(e) => setDailyCards(Number(e.target.value))}
               className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-sm"
             />
           </div>

@@ -62,6 +62,7 @@ export interface DailyMissionResponse {
   targetExamDate: string | null;
   daysUntilExam: number | null;
   dailyMinutesGoal: number;
+  dailyCardsGoal: number;
   weeklyExamDay: number;
   isWeeklyExamDueToday: boolean;
   streakDays: number;
@@ -352,6 +353,7 @@ export interface FeedbackListResponse {
 export interface SettingsResponse {
   targetExamDate: string | null;
   dailyMinutesGoal: number;
+  dailyCardsGoal: number;
   weeklyExamDay: number;
   fsrsRetention: number;
   updatedAt: string;
@@ -408,9 +410,13 @@ export const api = {
   dueFlashcards: (domainId?: number, limit = 25, includeNew = true) => {
     const qs = new URLSearchParams({ limit: String(limit), includeNew: String(includeNew) });
     if (domainId) qs.set('domain', String(domainId));
-    return request<{ items: FlashcardItem[]; dueTotal: number; newTotal: number }>(
-      `/api/flashcards/due?${qs.toString()}`,
-    );
+    return request<{
+      items: FlashcardItem[];
+      dueTotal: number;
+      newTotal: number;
+      todayReviewed: number;
+      dailyCardsGoal: number;
+    }>(`/api/flashcards/due?${qs.toString()}`);
   },
   cramFlashcards: (domainId?: number, limit = 30) => {
     const qs = new URLSearchParams({ limit: String(limit) });
@@ -418,7 +424,14 @@ export const api = {
     return request<{ items: FlashcardItem[] }>(`/api/flashcards/cram?${qs.toString()}`);
   },
   reviewFlashcard: (id: number, rating: 1 | 2 | 3 | 4, responseMs = 0) =>
-    request<{ ok: boolean; nextDue: string; intervalLabel: string; reps: number }>(
+    request<{
+      ok: boolean;
+      nextDue: string;
+      intervalLabel: string;
+      reps: number;
+      todayReviewed: number;
+      dailyCardsGoal: number;
+    }>(
       `/api/flashcards/${id}/review`,
       { method: 'POST', body: JSON.stringify({ rating, responseMs, entityType: 'flashcard' }) },
     ),
@@ -515,6 +528,7 @@ export const api = {
   updateSettings: (payload: {
     targetExamDate?: string | null;
     dailyMinutesGoal?: number;
+    dailyCardsGoal?: number;
     weeklyExamDay?: number;
     fsrsRetention?: number;
   }) => request<{ ok: boolean }>('/api/settings', { method: 'PATCH', body: JSON.stringify(payload) }),

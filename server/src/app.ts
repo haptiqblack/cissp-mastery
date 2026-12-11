@@ -748,7 +748,7 @@ export function createApp(opts: AppOptions): Hono {
   app.get('/api/settings', (c) => {
     const row = db
       .prepare(
-        'SELECT target_exam_date, daily_minutes_goal, weekly_exam_day, fsrs_retention, updated_at FROM study_profile WHERE id = 1',
+        'SELECT target_exam_date, daily_minutes_goal, daily_cards_goal, weekly_exam_day, fsrs_retention, updated_at FROM study_profile WHERE id = 1',
       )
       .get() as Record<string, unknown>;
     const metaRows = db.prepare('SELECT key, value FROM content_meta').all() as Array<{
@@ -760,6 +760,7 @@ export function createApp(opts: AppOptions): Hono {
     return c.json({
       targetExamDate: row.target_exam_date,
       dailyMinutesGoal: row.daily_minutes_goal,
+      dailyCardsGoal: row.daily_cards_goal ?? 25,
       weeklyExamDay: row.weekly_exam_day,
       fsrsRetention: row.fsrs_retention,
       updatedAt: row.updated_at,
@@ -784,17 +785,20 @@ export function createApp(opts: AppOptions): Hono {
       body.data.targetExamDate !== undefined ? body.data.targetExamDate : existing.target_exam_date;
     const dailyMinutesGoal =
       body.data.dailyMinutesGoal ?? Number(existing.daily_minutes_goal);
+    const dailyCardsGoal =
+      body.data.dailyCardsGoal ?? Number(existing.daily_cards_goal ?? 25);
     const weeklyExamDay = body.data.weeklyExamDay ?? Number(existing.weekly_exam_day);
     const fsrsRetention = body.data.fsrsRetention ?? Number(existing.fsrs_retention);
     const nowIso = new Date().toISOString();
 
     db.prepare(
       `UPDATE study_profile
-       SET target_exam_date = ?, daily_minutes_goal = ?, weekly_exam_day = ?, fsrs_retention = ?, updated_at = ?
+       SET target_exam_date = ?, daily_minutes_goal = ?, daily_cards_goal = ?, weekly_exam_day = ?, fsrs_retention = ?, updated_at = ?
        WHERE id = 1`,
     ).run(
       targetExamDate as string | null,
       dailyMinutesGoal,
+      dailyCardsGoal,
       weeklyExamDay,
       fsrsRetention,
       nowIso,
@@ -804,6 +808,7 @@ export function createApp(opts: AppOptions): Hono {
       ok: true,
       targetExamDate,
       dailyMinutesGoal,
+      dailyCardsGoal,
       weeklyExamDay,
       fsrsRetention,
     });

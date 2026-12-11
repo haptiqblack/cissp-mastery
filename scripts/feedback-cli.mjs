@@ -72,7 +72,8 @@ function printUsage() {
   node scripts/feedback-cli.mjs show <id> [--json] [--download-attachments]
   node scripts/feedback-cli.mjs update <id> --status <status> [--note "..."] [--commit <sha>]
   node scripts/feedback-cli.mjs resolve <id> [--note "..."] [--commit <sha>]
-  node scripts/feedback-cli.mjs sync-github <id>`);
+  node scripts/feedback-cli.mjs sync-github <id>
+  node scripts/feedback-cli.mjs push-pack [path/to/content-pack.json]`);
 }
 
 function resolveGitShortSha() {
@@ -282,6 +283,23 @@ async function main() {
     });
     const data = await res.json();
     console.log(`Mirrored feedback #${id} -> ${data.githubSync?.issueUrl}`);
+    return;
+  }
+
+  if (cmd === 'push-pack') {
+    const targetPath = positional[1]
+      ? path.resolve(process.cwd(), positional[1])
+      : path.join(ROOT_DIR, 'pipeline', 'output', 'content-pack.json');
+    if (!fs.existsSync(targetPath)) {
+      throw new Error(`Content pack not found at ${targetPath}`);
+    }
+    const rawPack = fs.readFileSync(targetPath, 'utf8');
+    const res = await apiFetch(baseUrl, token, '/api/admin/import', {
+      method: 'POST',
+      body: rawPack,
+    });
+    const data = await res.json();
+    console.log('Imported content pack:', JSON.stringify(data.summary));
     return;
   }
 

@@ -182,8 +182,10 @@ export function authMiddleware(db: DatabaseSync, authEnabled: boolean): Middlewa
       return;
     }
 
-    // Scoped Bearer token is ONLY valid on /api/feedback and /api/feedback/*
-    if (reqPath === '/api/feedback' || reqPath.startsWith('/api/feedback/')) {
+    // Scoped Bearer token is ONLY valid on /api/feedback* and POST /api/admin/import
+    const isFeedbackRoute = reqPath === '/api/feedback' || reqPath.startsWith('/api/feedback/');
+    const isPackImportRoute = reqPath === '/api/admin/import' && c.req.method === 'POST';
+    if (isFeedbackRoute || isPackImportRoute) {
       const authHeader = c.req.header('authorization') ?? '';
       const match = /^Bearer\s+(.+)$/i.exec(authHeader.trim());
       if (match && validateAgentBearerToken(db, match[1])) {

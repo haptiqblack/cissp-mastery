@@ -24,7 +24,7 @@ describe('ContentPack importer & idempotency', () => {
       expect(seedRes).not.toBeNull();
       expect(seedRes!.skipped).toBe(false);
       expect(seedRes!.lessons).toBe(56);
-      expect(seedRes!.flashcards).toBe(640);
+      expect(seedRes!.flashcards).toBe(532);
       expect(seedRes!.questions).toBe(2717);
 
       // Second autoSeed should skip via matching SHA-256
@@ -51,11 +51,30 @@ describe('ContentPack importer & idempotency', () => {
       const reviewOutcome = recordFsrsReview(db, 'flashcard', card.id, 3, 2500);
       expect(reviewOutcome.reps).toBe(1);
 
+      // Insert a synthetic retired flashcard + FSRS state to verify re-import pruning
+      const retiredInsert = db
+        .prepare(
+          `INSERT INTO flashcards (slug, domain_id, subdomain_code, lesson_id, card_type, front, back, mnemonic_hint)
+           VALUES ('fc-retired-stub', 1, '1.1', ?, 'concept', 'Retired stub?', 'Retired explanation body.', NULL)`,
+        )
+        .run(lesson.id);
+      const retiredCardId = Number(retiredInsert.lastInsertRowid);
+      const retiredReview = recordFsrsReview(db, 'flashcard', retiredCardId, 3, 1000);
+      expect(retiredReview.reps).toBe(1);
+
       // Force full re-import of modified content-pack (simulating content update)
       const rawPack = JSON.parse(fs.readFileSync(PACK_PATH, 'utf8'));
-      rawPack.version = '1.0.1-test';
+      rawPack.version = '1.1.0-test';
       const reimportRes = importContentPack(db, rawPack);
-      expect(reimportRes.version).toBe('1.0.1-test');
+      expect(reimportRes.version).toBe('1.1.0-test');
+
+      // Retired stub card & its FSRS state must be pruned
+      expect(db.prepare('SELECT id FROM flashcards WHERE id = ?').get(retiredCardId)).toBeUndefined();
+      expect(
+        db
+          .prepare("SELECT * FROM fsrs_states WHERE entity_type = 'flashcard' AND entity_id = ?")
+          .get(retiredCardId),
+      ).toBeUndefined();
 
       // Assert user progress & FSRS state survived intact with identical primary keys
       const lp = db

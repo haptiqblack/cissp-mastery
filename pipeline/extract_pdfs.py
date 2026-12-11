@@ -294,6 +294,69 @@ def parse_companion_answers(text: str) -> dict[int, dict[str, str]]:
     return answers
 
 
+def extract_study_essentials_bullets(doc: pymupdf.Document, start_page_1: int, end_page_1: int) -> list[str]:
+    """Extract Study Essentials items intact by separating bold lead prompts from regular explanation spans."""
+    spans: list[tuple[bool | None, str]] = []
+    started = False
+    stopped = False
+
+    for p in range(max(1, start_page_1), min(len(doc), end_page_1) + 1):
+        if stopped:
+            break
+        page = doc[p - 1]
+        for b in page.get_text("dict").get("blocks", []):
+            if stopped:
+                break
+            for ln in b.get("lines", []):
+                line_txt = "".join(s.get("text", "") for s in ln.get("spans", [])).strip()
+                if not started:
+                    if line_txt == "Study Essentials":
+                        started = True
+                    continue
+                if line_txt in ("Written Lab", "Review Questions"):
+                    stopped = True
+                    break
+                for s in ln.get("spans", []):
+                    txt = s.get("text", "").replace("\xa0", " ").replace("\u200b", "")
+                    is_bold = ("Bold" in s.get("font", "")) or bool(s.get("flags", 0) & 16)
+                    spans.append((is_bold, txt))
+                spans.append((None, " "))
+
+    bullets: list[str] = []
+    cur_lead: list[str] = []
+    cur_body: list[str] = []
+    in_body = False
+
+    def flush() -> None:
+        if cur_lead and cur_body:
+            lead = re.sub(r"\s+", " ", "".join(cur_lead)).strip()
+            body = re.sub(r"\s+", " ", "".join(cur_body)).strip().lstrip("\u2003 ").strip()
+            if len(lead) >= 10 and len(body) >= 20:
+                bullets.append(f"{lead}\u2003{body}")
+
+    for is_bold, txt in spans:
+        if is_bold is None:
+            if in_body:
+                cur_body.append(txt)
+            elif cur_lead:
+                cur_lead.append(txt)
+            continue
+        if is_bold:
+            if in_body and cur_lead and cur_body:
+                flush()
+                cur_lead = [txt]
+                cur_body = []
+                in_body = False
+            else:
+                cur_lead.append(txt)
+        else:
+            if cur_lead:
+                in_body = True
+                cur_body.append(txt)
+    flush()
+    return bullets
+
+
 def extract_osg() -> dict[str, Any]:
     """Extract OSG 10ed chapters, Study Essentials, Review Questions, Assessment Test, and key terms."""
     pdf_path = find_pdf("*Study Guide 10ed*.pdf")
@@ -392,29 +455,11 @@ def extract_osg() -> dict[str, Any]:
             "sections": [{"title": t, "page": p} for t, p in ch_l2],
         })
 
-        # Study Essentials extraction
+        # Study Essentials extraction (bold-span + em-space boundary aware)
         if se_page is not None:
-            se_end = (rq_page if rq_page and rq_page >= se_page else end_p)
-            se_text = get_pages_text(doc, se_page, se_end)
-            m_se = re.search(r"\bStudy Essentials\b", se_text)
-            if m_se:
-                se_body = se_text[m_se.end():]
-                m_stop = re.search(r"\b(Written Lab|Review Questions)\b", se_body)
-                if m_stop:
-                    se_body = se_body[:m_stop.start()]
-                # Split paragraphs into essentials items
-                bullets = [
-                    re.sub(r"\s+", " ", blk).strip()
-                    for blk in re.split(r"\n(?=[A-Z][^\n]{5,})", se_body.strip())
-                    if len(blk.strip()) > 25
-                ]
-                # Fallback line-paragraph splitting if blocks are huge
-                if len(bullets) <= 2:
-                    bullets = [
-                        re.sub(r"\s+", " ", ln).strip()
-                        for ln in se_body.strip().split("\n")
-                        if len(ln.strip()) > 30
-                    ]
+            se_end = rq_page if rq_page and rq_page >= se_page else end_p
+            bullets = extract_study_essentials_bullets(doc, se_page, se_end)
+            if bullets:
                 exam_essentials.append({
                     "chapter": ch_num,
                     "title": title,
@@ -423,9 +468,9 @@ def extract_osg() -> dict[str, Any]:
                 })
                 # Extract lead-in concept statements as key term candidates
                 for b in bullets:
-                    if "." in b[:160]:
-                        lead, rest = b.split(".", 1)
-                        if 10 <= len(lead) <= 140 and len(rest.strip()) >= 20:
+                    if "\u2003" in b:
+                        lead, rest = b.split("\u2003", 1)
+                        if 10 <= len(lead) <= 160 and len(rest.strip()) >= 20:
                             glossary_terms.append({
                                 "chapter": ch_num,
                                 "domain_id": dom_info["domain_id"],

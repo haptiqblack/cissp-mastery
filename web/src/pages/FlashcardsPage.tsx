@@ -1,6 +1,8 @@
-import { CheckCircle2, Eye, Layers, MessageSquarePlus, RotateCcw, Sparkles } from 'lucide-react';
+import { CheckCircle2, Eye, MessageSquarePlus, RotateCcw, Sparkles } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import ReactMarkdown from 'react-markdown';
 import { Link, useSearchParams } from 'react-router-dom';
+import remarkGfm from 'remark-gfm';
 import { TutorDrawer } from '../components/TutorDrawer';
 import { useAppContext } from '../context/AuthContext';
 import { useFeedback } from '../context/FeedbackContext';
@@ -29,6 +31,9 @@ export function FlashcardsPage() {
   const [mode, setMode] = useState<'srs' | 'cram'>('srs');
   const [cards, setCards] = useState<FlashcardItem[]>([]);
   const [counts, setCounts] = useState({ dueTotal: 0, newTotal: 0 });
+  const [todayReviewed, setTodayReviewed] = useState(0);
+  const [dailyCardsGoal, setDailyCardsGoal] = useState(25);
+  const [justHitGoal, setJustHitGoal] = useState(false);
   const [idx, setIdx] = useState(0);
   const [flipped, setFlipped] = useState(false);
   const [showHint, setShowHint] = useState(false);
@@ -48,6 +53,8 @@ export function FlashcardsPage() {
         const res = await api.dueFlashcards(domArg, 25, true);
         setCards(res.items);
         setCounts({ dueTotal: res.dueTotal, newTotal: res.newTotal });
+        setTodayReviewed(res.todayReviewed);
+        setDailyCardsGoal(res.dailyCardsGoal);
       } else {
         const res = await api.cramFlashcards(domArg, 30);
         setCards(res.items);
@@ -69,7 +76,13 @@ export function FlashcardsPage() {
       if (!current) return;
       const elapsed = Date.now() - shownAtRef.current;
       if (mode === 'srs') {
-        await api.reviewFlashcard(current.id, rating, elapsed);
+        const prevToday = todayReviewed;
+        const outcome = await api.reviewFlashcard(current.id, rating, elapsed);
+        setTodayReviewed(outcome.todayReviewed);
+        setDailyCardsGoal(outcome.dailyCardsGoal);
+        if (prevToday < outcome.dailyCardsGoal && outcome.todayReviewed >= outcome.dailyCardsGoal) {
+          setJustHitGoal(true);
+        }
       }
       setReviewedCount((c) => c + 1);
       setFlipped(false);
@@ -77,7 +90,7 @@ export function FlashcardsPage() {
       setIdx((i) => i + 1);
       shownAtRef.current = Date.now();
     },
-    [current, mode],
+    [current, mode, todayReviewed],
   );
 
   useEffect(() => {
@@ -96,12 +109,33 @@ export function FlashcardsPage() {
     return () => window.removeEventListener('keydown', onKey);
   }, [current, flipped, rateCard, tutorOpen, feedbackOpen]);
 
+  const dailyGoalMet = todayReviewed >= dailyCardsGoal;
+  const dailyGoalPct = Math.min(100, Math.round((todayReviewed / Math.max(1, dailyCardsGoal)) * 100));
+
   return (
     <div className="max-w-3xl mx-auto space-y-5">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">Flashcards Studio</h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h1 className="text-2xl font-bold tracking-tight">Flashcards Studio</h1>
+            {mode === 'srs' && (
+              <span
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold ${
+                  dailyGoalMet
+                    ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30'
+                    : 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-300'
+                }`}
+              >
+                {dailyGoalMet && <CheckCircle2 className="w-3.5 h-3.5" />}
+                <span>
+                  {dailyGoalMet
+                    ? `Daily Goal Met (${todayReviewed}/${dailyCardsGoal})`
+                    : `Today: ${todayReviewed} / ${dailyCardsGoal}`}
+                </span>
+              </span>
+            )}
+          </div>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
             {mode === 'srs'
               ? (
                   <>
@@ -147,22 +181,54 @@ export function FlashcardsPage() {
         </div>
       </div>
 
+      {mode === 'srs' && (
+        <div className="space-y-2">
+          <div className="w-full h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+            <div
+              className={`h-full rounded-full transition-all ${dailyGoalMet ? 'bg-emerald-500' : 'bg-indigo-600'}`}
+              style={{ width: `${dailyGoalPct}%` }}
+            />
+          </div>
+          {justHitGoal && (
+            <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-2.5 flex items-center justify-between gap-3 text-xs text-emerald-700 dark:text-emerald-300">
+              <div className="flex items-center gap-2 font-medium">
+                <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-500" />
+                <span>
+                  Daily flashcard goal reached ({todayReviewed}/{dailyCardsGoal})! You&apos;re done for today—or keep reviewing bonus cards anytime.
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setJustHitGoal(false)}
+                className="text-emerald-600 dark:text-emerald-300 font-semibold shrink-0 hover:underline"
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
       {loading ? (
         <div className="py-16 text-center text-sm text-slate-500">Building flashcard deck...</div>
       ) : !current ? (
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-10 text-center space-y-4">
           <CheckCircle2 className="w-12 h-12 text-emerald-500 mx-auto" />
-          <div className="text-lg font-bold">Deck Complete!</div>
+          <div className="text-lg font-bold">
+            {mode === 'srs' && dailyGoalMet ? 'Daily Goal Complete!' : 'Deck Complete!'}
+          </div>
           <p className="text-sm text-slate-500 dark:text-slate-400">
-            You completed {reviewedCount} cards this session.
+            {mode === 'srs' && dailyGoalMet
+              ? `You reached ${todayReviewed} / ${dailyCardsGoal} cards today (${reviewedCount} this session).`
+              : `You completed ${reviewedCount} cards this session.`}
           </p>
-          <div className="flex items-center justify-center gap-3">
+          <div className="flex flex-wrap items-center justify-center gap-3">
             <button
               onClick={() => void loadDeck()}
               className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold"
             >
               <RotateCcw className="w-4 h-4" />
-              <span>Load More Cards</span>
+              <span>{dailyGoalMet ? 'Review Bonus Cards' : 'Load More Cards'}</span>
             </button>
             <Link
               to="/exams"
@@ -197,9 +263,14 @@ export function FlashcardsPage() {
           >
             <div>
               <div className="flex items-center justify-between gap-2 mb-4">
-                <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-indigo-500/15 text-indigo-600 dark:text-indigo-400">
-                  {current.isNew ? 'New Card' : `Review #${(current.fsrsState?.reps ?? 0) + 1}`}
-                </span>
+                <div className="flex items-center gap-2">
+                  <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-indigo-500/15 text-indigo-600 dark:text-indigo-400">
+                    {current.isNew ? 'New Card' : `Review #${(current.fsrsState?.reps ?? 0) + 1}`}
+                  </span>
+                  <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold capitalize bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                    {current.cardType}
+                  </span>
+                </div>
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
@@ -235,8 +306,8 @@ export function FlashcardsPage() {
                 </div>
               </div>
 
-              <div className="text-lg sm:text-xl font-semibold leading-snug text-slate-900 dark:text-white">
-                {current.front}
+              <div className="flashcard-front-prose text-lg sm:text-xl font-semibold leading-snug text-slate-900 dark:text-white">
+                <ReactMarkdown remarkPlugins={[remarkGfm]}>{current.front}</ReactMarkdown>
               </div>
 
               {current.mnemonicHint && (
@@ -260,8 +331,8 @@ export function FlashcardsPage() {
 
             {flipped ? (
               <div className="mt-6 pt-5 border-t border-slate-200 dark:border-slate-800 space-y-4">
-                <div className="text-sm sm:text-base leading-relaxed whitespace-pre-line text-slate-700 dark:text-slate-200">
-                  {current.back}
+                <div className="flashcard-prose text-sm sm:text-base leading-relaxed">
+                  <ReactMarkdown remarkPlugins={[remarkGfm]}>{current.back}</ReactMarkdown>
                 </div>
               </div>
             ) : (

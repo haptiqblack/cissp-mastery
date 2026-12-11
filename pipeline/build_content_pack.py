@@ -317,6 +317,120 @@ def best_matching_lesson(text: str, lessons_in_domain: list[dict[str, Any]]) -> 
     return best_lesson
 
 
+def format_osg_front(lead: str) -> str:
+    """Convert an OSG Study Essentials objective statement into a crisp active-recall question."""
+    clean = re.sub(r"\s+", " ", lead).strip().rstrip(".?!")
+
+    # Specific natural-question transforms
+    m = re.match(r"^(?:Be able to explain|Explain)\s+(?:the\s+)?basic provisions of\s+(.+)$", clean, re.I)
+    if m:
+        return f"What are the basic provisions of **{m.group(1).strip()}**?"
+
+    m = re.match(r"^(?:Understand|Know|Explain|Recognize)\s+(?:the\s+)?differences?\s+(between|among)\s+(.+)$", clean, re.I)
+    if m:
+        return f"What are the key differences {m.group(1).lower()} **{m.group(2).strip()}**?"
+
+    m = re.match(r"^(?:Compare|Distinguish(?:\s+between)?)\s+(.+)$", clean, re.I)
+    if m:
+        return f"Compare **{m.group(1).strip()}**."
+
+    m = re.match(r"^(?:Understand|Know|Explain|Remember)\s+why\s+(.+)$", clean, re.I)
+    if m:
+        body = m.group(1).strip()
+        return f"Why {body}?"
+
+    m = re.match(r"^(?:Understand|Know|Explain|Remember)\s+how\s+(.+)$", clean, re.I)
+    if m:
+        body = m.group(1).strip()
+        return f"How {body}?"
+
+    m = re.match(r"^(?:Know|Understand|Explain)\s+what\s+(.+?)\s+(is|are)$", clean, re.I)
+    if m:
+        topic = m.group(1).strip()
+        verb = m.group(2).lower()
+        return f"What {verb} **{topic}**?"
+
+    m = re.match(r"^(?:Understand|Know|Identify|Describe)\s+(?:the\s+)?key\s+(.+)$", clean, re.I)
+    if m:
+        return f"What are the **key {m.group(1).strip()}**?"
+
+    m = re.match(r"^(?:List and describe|Identify and describe|Describe|Explain|Be able to describe)\s+(.+)$", clean, re.I)
+    if m:
+        topic = m.group(1).strip()
+        return f"Explain **{topic}**."
+
+    m = re.match(r"^(?:Understand|Know about|Know|Remember|Recognize|Identify)\s+(.+)$", clean, re.I)
+    if m:
+        topic = m.group(1).strip()
+        return f"What should a CISSP know about **{topic}**?"
+
+    return f"Explain **{clean}**."
+
+
+def _bold_leading_subject(sentence: str) -> str:
+    """Bold leading 'Label:' / 'Term =' or the leading defined subject in a bullet sentence."""
+    m_colon = re.match(r"^([A-Za-z0-9][A-Za-z0-9 /&(),\-]{1,42}):\s+(.+)$", sentence)
+    if m_colon:
+        return f"**{m_colon.group(1)}:** {m_colon.group(2)}"
+    m_eq = re.match(r"^([A-Za-z0-9][A-Za-z0-9 /&(),\-]{1,36})\s*=\s*(.+)$", sentence)
+    if m_eq:
+        return f"**{m_eq.group(1)}** = {m_eq.group(2)}"
+    m_subj = re.match(
+        r"^((?:The\s+)?[A-Z][A-Za-z0-9 /&(),\-]{2,48}?)\s+"
+        r"(is|are|protects?|prohibits?|prevents?|requires?|enforces?|provides?|limits?|states|means|refers to|ensures?|covers?)\b(.*)$",
+        sentence,
+    )
+    if m_subj and len(m_subj.group(1).split()) <= 6:
+        return f"**{m_subj.group(1)}** {m_subj.group(2)}{m_subj.group(3)}"
+    return sentence
+
+
+def format_card_back_markdown(back: str, card_type: str) -> str:
+    """Format dense multi-part flashcard backs into scannable Markdown bullets."""
+    txt = back.strip()
+    if "\n- " in txt or "\n* " in txt or "\n1. " in txt or txt.startswith(("- ", "1. ", "**")):
+        return txt
+
+    # Split into sentences carefully (avoid splitting inside 'e.g.', 'i.e.', 'Ch.', 'U.S.', 'SP 800-37.')
+    sentences = [
+        s.strip()
+        for s in re.split(r"(?<!\be\.g)(?<!\bi\.e)(?<!\bCh)(?<!\bU\.S)(?<=[.!?])\s+(?=[A-Z0-9])", txt)
+        if s.strip()
+    ]
+
+    # Case 1: Inline enumeration of 4+ comma-separated items in a single concise sentence
+    if len(sentences) == 1:
+        m_enum = re.match(
+            r"^([^.!?]{8,95}?\b(?:are|include|includes|consist of|comprise))\s+([^.!?]+)\.$",
+            sentences[0],
+        )
+        if m_enum and m_enum.group(2).count(",") >= 3:
+            intro = m_enum.group(1).strip()
+            raw_items = re.split(r",\s*(?:and\s+)?|\s+and\s+", m_enum.group(2).strip())
+            clean_items = [it.strip() for it in raw_items if it.strip()]
+            if len(clean_items) >= 4 and all(len(it.split()) <= 5 for it in clean_items):
+                bullets = "\n".join(
+                    f"- **{it[0].upper() + it[1:] if len(it) > 1 else it.upper()}**"
+                    for it in clean_items
+                )
+                return f"{intro}:\n{bullets}"
+
+    # Case 2: Multiple Label: desc segments inside one sentence separated by semicolons
+    if len(sentences) == 1 and ";" in txt:
+        semi_parts = [p.strip() for p in txt.split(";") if p.strip()]
+        if len(semi_parts) >= 2 and sum(1 for p in semi_parts if ":" in p[:45] or "=" in p[:40]) >= 2:
+            return "\n".join(f"- {_bold_leading_subject(p)}" for p in semi_parts)
+
+    # Case 3: Multi-sentence comparison or 3+ sentence explanation -> clean bullets
+    if len(sentences) >= 3 or (card_type in ("comparison", "framework", "law") and len(sentences) >= 2):
+        return "\n".join(f"- {_bold_leading_subject(s)}" for s in sentences)
+
+    if len(sentences) == 2 and len(txt) >= 170:
+        return "\n".join(f"- {_bold_leading_subject(s)}" for s in sentences)
+
+    return _bold_leading_subject(txt) if len(sentences) == 1 else txt
+
+
 def make_osg_flashcards(lessons_by_domain: dict[int, list[dict[str, Any]]], existing_fronts: set[str]) -> list[dict[str, Any]]:
     ee_path = EXTRACTED_DIR / "osg" / "exam_essentials.json"
     ee_sections = json.loads(ee_path.read_text(encoding="utf-8"))
@@ -327,29 +441,21 @@ def make_osg_flashcards(lessons_by_domain: dict[int, list[dict[str, Any]]], exis
         ch = sec["chapter"]
         dom_id = sec["domain_id"]
         for idx, bullet in enumerate(sec["bullets"], start=1):
-            clean_b = re.sub(r"\s+", " ", bullet).strip()
-            # Split objective sentence from explanation body
-            m = re.match(r"^([^.?!]{12,160}[.?])\s+(.+)$", clean_b)
-            if m:
-                lead = m.group(1).strip().rstrip(".")
-                back = m.group(2).strip()
+            if "\u2003" in bullet:
+                lead, raw_back = bullet.split("\u2003", 1)
+                lead = re.sub(r"\s+", " ", lead).strip()
+                raw_back = re.sub(r"\s+", " ", raw_back).strip()
             else:
-                lead = clean_b[:110].rstrip(" ,.;:")
-                back = clean_b
+                clean_b = re.sub(r"\s+", " ", bullet).strip()
+                m = re.match(r"^([^.?!]{12,160}[.?])\s+(.+)$", clean_b)
+                if not m:
+                    continue
+                lead = m.group(1).strip()
+                raw_back = m.group(2).strip()
 
-            # Format clean active-recall question
-            lead_clean = re.sub(
-                r"^(Understand|Know|Explain|Identify|Describe|Be able to describe|Be able to explain|"
-                r"Remember|Recognize|Distinguish|Compare|List and describe)\s+",
-                "",
-                lead,
-                flags=re.IGNORECASE,
-            ).strip()
-            if not lead_clean:
-                lead_clean = lead
-            lead_clean = lead_clean[0].upper() + lead_clean[1:] if len(lead_clean) > 1 else lead_clean
-            front = f"Explain the core CISSP concept: {lead_clean}?"
-            if len(front) < 15 or len(back) < 20:
+            front = format_osg_front(lead)
+            back = format_card_back_markdown(raw_back[:950], "concept")
+            if len(front) < 15 or len(back) < 25:
                 continue
 
             norm_f = normalize_stem(front)[:90]
@@ -357,7 +463,7 @@ def make_osg_flashcards(lessons_by_domain: dict[int, list[dict[str, Any]]], exis
                 continue
             seen_fronts.add(norm_f)
 
-            les = best_matching_lesson(f"{lead} {back}", lessons_by_domain[dom_id])
+            les = best_matching_lesson(f"{lead} {raw_back}", lessons_by_domain[dom_id])
             slug = f"fc-osg-ch{ch:02d}-{idx:02d}"
             cards.append({
                 "slug": slug,
@@ -366,7 +472,7 @@ def make_osg_flashcards(lessons_by_domain: dict[int, list[dict[str, Any]]], exis
                 "lesson_slug": les["slug"],
                 "card_type": "concept",
                 "front": front,
-                "back": back[:900],
+                "back": back,
                 "mnemonic_hint": f"OSG Ch.{ch}: {sec['title']}",
             })
     return cards
@@ -458,7 +564,10 @@ def main() -> None:
             les_copy["_title_tokens"] = set(tokenize(les["title"]))
             lessons.append(les_copy)
             lessons_by_domain[dom_id].append(les_copy)
-        curated_cards.extend(data["flashcards"])
+        for fc in data["flashcards"]:
+            fc_copy = dict(fc)
+            fc_copy["back"] = format_card_back_markdown(fc_copy["back"], fc_copy["card_type"])
+            curated_cards.append(fc_copy)
 
     # 2. Generate OSG Study Essentials flashcards
     existing_fronts = {normalize_stem(c["front"])[:90] for c in curated_cards}
@@ -558,7 +667,7 @@ def main() -> None:
         export_lessons.append(clean_l)
 
     pack = {
-        "version": "1.0.0",
+        "version": "1.1.0",
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "metadata": {
             "sources": ["OSG_10ED", "OPT_4ED", "COMPANION_2024"],

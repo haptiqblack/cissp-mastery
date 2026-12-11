@@ -7,6 +7,7 @@ export interface DailyMissionSummary {
   targetExamDate: string | null;
   daysUntilExam: number | null;
   dailyMinutesGoal: number;
+  dailyCardsGoal: number;
   weeklyExamDay: number;
   isWeeklyExamDueToday: boolean;
   streakDays: number;
@@ -84,13 +85,21 @@ export function getDailyMission(db: DatabaseSync, now = new Date()): DailyMissio
   const nowIso = now.toISOString();
 
   const profile = db
-    .prepare('SELECT target_exam_date, daily_minutes_goal, weekly_exam_day FROM study_profile WHERE id = 1')
+    .prepare(
+      'SELECT target_exam_date, daily_minutes_goal, daily_cards_goal, weekly_exam_day FROM study_profile WHERE id = 1',
+    )
     .get() as
-    | { target_exam_date: string | null; daily_minutes_goal: number; weekly_exam_day: number }
+    | {
+        target_exam_date: string | null;
+        daily_minutes_goal: number;
+        daily_cards_goal: number;
+        weekly_exam_day: number;
+      }
     | undefined;
 
   const targetExamDate = profile?.target_exam_date ?? null;
   const dailyMinutesGoal = profile?.daily_minutes_goal ?? 45;
+  const dailyCardsGoal = profile?.daily_cards_goal ?? 25;
   const weeklyExamDay = profile?.weekly_exam_day ?? 0;
 
   let daysUntilExam: number | null = null;
@@ -211,7 +220,7 @@ export function getDailyMission(db: DatabaseSync, now = new Date()): DailyMissio
     else onTrackStatus = 'behind';
   }
 
-  const recommendedDailyCards = Math.min(40, Math.max(15, dueCards + Math.min(10, newCards)));
+  const recommendedDailyCards = dailyCardsGoal;
   const recommendedDailyQuestions = Math.max(10, Math.min(25, Math.round(dailyMinutesGoal / 3)));
 
   const analytics = getMasteryAnalytics(db, now);
@@ -224,6 +233,7 @@ export function getDailyMission(db: DatabaseSync, now = new Date()): DailyMissio
     targetExamDate,
     daysUntilExam,
     dailyMinutesGoal,
+    dailyCardsGoal,
     weeklyExamDay,
     isWeeklyExamDueToday,
     streakDays: calculateStreakDays(db, today),

@@ -7,6 +7,9 @@ import {
   AuthSetupSchema,
   ExamAnswerSchema,
   ExamStartSchema,
+  FeedbackCreateSchema,
+  FeedbackGithubConfigUpdateSchema,
+  FeedbackUpdateSchema,
   FlashcardReviewSchema,
   LessonProgressUpdateSchema,
   StudyProfileUpdateSchema,
@@ -52,6 +55,22 @@ import {
   getTutorStatus,
   saveSettingsTutorKey,
 } from './tutor/gemini.js';
+import {
+  clearGithubConfig,
+  createFeedbackItem,
+  deleteFeedbackItem,
+  FeedbackInputError,
+  generateAgentToken,
+  getAgentTokenStatus,
+  getFeedbackAttachmentPath,
+  getFeedbackItemById,
+  getGithubSyncStatus,
+  listFeedbackItems,
+  revokeAgentToken,
+  saveGithubConfig,
+  syncFeedbackToGithub,
+  updateFeedbackItem,
+} from './feedback/service.js';
 
 export interface AppOptions {
   db: DatabaseSync;
@@ -745,6 +764,10 @@ export function createApp(opts: AppOptions): Hono {
       fsrsRetention: row.fsrs_retention,
       updatedAt: row.updated_at,
       tutor: getTutorStatus(db, appSecret),
+      feedback: {
+        agentToken: getAgentTokenStatus(db),
+        github: getGithubSyncStatus(db, appSecret),
+      },
       contentMeta: meta,
     });
   });
@@ -796,6 +819,140 @@ export function createApp(opts: AppOptions): Hono {
   app.delete('/api/settings/tutor-key', (c) => {
     clearSettingsTutorKey(db);
     return c.json({ ok: true, tutor: getTutorStatus(db, appSecret) });
+  });
+
+  // Feedback Settings (session-cookie protected)
+  app.post('/api/settings/feedback/agent-token', (c) => {
+    const current = getAgentTokenStatus(db);
+    if (current.source === 'env') {
+      return c.json(
+        { error: 'Agent API token is managed by AGENT_API_TOKEN environment variable.' },
+        409,
+      );
+    }
+    const generated = generateAgentToken(db);
+    return c.json({
+      ok: true,
+      token: generated.token,
+      agentToken: getAgentTokenStatus(db),
+    });
+  });
+
+  app.delete('/api/settings/feedback/agent-token', (c) => {
+    const current = getAgentTokenStatus(db);
+    if (current.source === 'env') {
+      return c.json(
+        { error: 'Agent API token is managed by AGENT_API_TOKEN environment variable.' },
+        409,
+      );
+    }
+    revokeAgentToken(db);
+    return c.json({ ok: true, agentToken: getAgentTokenStatus(db) });
+  });
+
+  app.put('/api/settings/feedback/github', async (c) => {
+    const current = getGithubSyncStatus(db, appSecret);
+    if (current.source === 'env') {
+      return c.json(
+        { error: 'GitHub sync is managed by GITHUB_TOKEN / GITHUB_REPO environment variables.' },
+        409,
+      );
+    }
+    const body = FeedbackGithubConfigUpdateSchema.safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json({ error: 'Invalid GitHub sync configuration' }, 400);
+
+    saveGithubConfig(db, appSecret, body.data);
+    return c.json({ ok: true, github: getGithubSyncStatus(db, appSecret) });
+  });
+
+  app.delete('/api/settings/feedback/github', (c) => {
+    const current = getGithubSyncStatus(db, appSecret);
+    if (current.source === 'env') {
+      return c.json(
+        { error: 'GitHub sync is managed by GITHUB_TOKEN / GITHUB_REPO environment variables.' },
+        409,
+      );
+    }
+    clearGithubConfig(db);
+    return c.json({ ok: true, github: getGithubSyncStatus(db, appSecret) });
+  });
+
+  // Feedback Capture & Retrieval (session cookie OR scoped Agent Bearer token)
+  app.get('/api/feedback', (c) => {
+    const status = c.req.query('status');
+    const category = c.req.query('category');
+    const limitRaw = c.req.query('limit');
+    const limit = limitRaw ? Number(limitRaw) : undefined;
+    return c.json(listFeedbackItems(db, { status, category, limit }));
+  });
+
+  app.post('/api/feedback', async (c) => {
+    const body = FeedbackCreateSchema.safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json({ error: 'Invalid feedback submission' }, 400);
+
+    try {
+      const res = await createFeedbackItem(db, dataDir, appSecret, body.data);
+      return c.json({ ok: true, ...res }, 201);
+    } catch (err) {
+      if (err instanceof FeedbackInputError) {
+        return c.json({ error: err.message }, err.status);
+      }
+      throw err;
+    }
+  });
+
+  app.get('/api/feedback/:id', (c) => {
+    const id = Number(c.req.param('id'));
+    if (!Number.isInteger(id) || id <= 0) return c.json({ error: 'Invalid feedback id' }, 400);
+    const item = getFeedbackItemById(db, id);
+    if (!item) return c.json({ error: 'Feedback not found' }, 404);
+    return c.json({ item });
+  });
+
+  app.get('/api/feedback/:id/attachment', (c) => {
+    const id = Number(c.req.param('id'));
+    if (!Number.isInteger(id) || id <= 0) return c.json({ error: 'Invalid feedback id' }, 400);
+    const attachment = getFeedbackAttachmentPath(db, dataDir, id);
+    if (!attachment) return c.json({ error: 'Attachment not found' }, 404);
+
+    const bytes = new Uint8Array(fs.readFileSync(attachment.filePath));
+    c.header('Content-Type', attachment.mimeType);
+    c.header('Cache-Control', 'private, max-age=300');
+    return c.body(bytes);
+  });
+
+  app.patch('/api/feedback/:id', async (c) => {
+    const id = Number(c.req.param('id'));
+    if (!Number.isInteger(id) || id <= 0) return c.json({ error: 'Invalid feedback id' }, 400);
+    const body = FeedbackUpdateSchema.safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json({ error: 'Invalid feedback update' }, 400);
+
+    const updated = await updateFeedbackItem(db, appSecret, id, body.data);
+    if (!updated) return c.json({ error: 'Feedback not found' }, 404);
+    return c.json({ ok: true, ...updated });
+  });
+
+  app.delete('/api/feedback/:id', (c) => {
+    const id = Number(c.req.param('id'));
+    if (!Number.isInteger(id) || id <= 0) return c.json({ error: 'Invalid feedback id' }, 400);
+    const deleted = deleteFeedbackItem(db, dataDir, id);
+    if (!deleted) return c.json({ error: 'Feedback not found' }, 404);
+    return c.json({ ok: true });
+  });
+
+  app.post('/api/feedback/:id/sync-github', async (c) => {
+    const id = Number(c.req.param('id'));
+    if (!Number.isInteger(id) || id <= 0) return c.json({ error: 'Invalid feedback id' }, 400);
+    const item = getFeedbackItemById(db, id);
+    if (!item) return c.json({ error: 'Feedback not found' }, 404);
+    const githubSync = await syncFeedbackToGithub(db, appSecret, item);
+    if (!githubSync.synced) {
+      return c.json(
+        { error: githubSync.error ?? 'GitHub mirror is not enabled or configured' },
+        400,
+      );
+    }
+    return c.json({ ok: true, item: getFeedbackItemById(db, id), githubSync });
   });
 
   app.post('/api/admin/import', async (c) => {

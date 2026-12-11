@@ -161,3 +161,69 @@ export const TutorAskSchema = z.object({
 export const TutorKeyUpdateSchema = z.object({
   apiKey: z.string().min(10).max(512),
 });
+
+export const FeedbackCategorySchema = z.enum(['bug', 'content', 'ux', 'idea']);
+export const FeedbackStatusSchema = z.enum(['open', 'in_progress', 'resolved', 'wont_fix']);
+export const FeedbackEntityTypeSchema = z.enum(['lesson', 'flashcard', 'question', 'exam']);
+
+export const FeedbackAttachmentInputSchema = z.object({
+  mimeType: z.enum(['image/png', 'image/jpeg', 'image/webp']),
+  filename: z.string().min(1).max(160).optional(),
+  dataBase64: z.string().min(1).max(7_200_000),
+});
+
+export const FeedbackDiagnosticsSchema = z
+  .object({
+    viewport: z.string().max(40).optional(),
+    userAgent: z.string().max(300).optional(),
+    appVersion: z.string().max(64).optional(),
+    isStandalonePwa: z.boolean().optional(),
+    recentErrors: z
+      .array(
+        z.object({
+          kind: z.string().max(32),
+          message: z.string().max(400),
+          path: z.string().max(200).optional(),
+          status: z.number().int().optional(),
+          at: z.string().max(40),
+        }),
+      )
+      .max(10)
+      .optional(),
+  })
+  .optional();
+
+export const FeedbackCreateSchema = z.object({
+  category: FeedbackCategorySchema,
+  title: z.string().max(140).optional().default(''),
+  message: z.string().min(3).max(4000),
+  route: z.string().max(300).optional().default(''),
+  entityType: FeedbackEntityTypeSchema.nullable().optional(),
+  entitySlug: z.string().max(160).nullable().optional(),
+  entityLabel: z.string().max(160).nullable().optional(),
+  diagnostics: FeedbackDiagnosticsSchema,
+  attachment: FeedbackAttachmentInputSchema.nullable().optional(),
+});
+
+export const FeedbackUpdateSchema = z.object({
+  status: FeedbackStatusSchema.optional(),
+  resolutionNote: z.string().max(2000).nullable().optional(),
+  resolvedCommit: z.string().max(64).nullable().optional(),
+});
+
+export const FeedbackGithubConfigUpdateSchema = z.object({
+  enabled: z.boolean(),
+  repo: z
+    .string()
+    .regex(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/)
+    .or(z.literal(''))
+    .optional(),
+  token: z.string().min(10).max(512).optional(),
+});
+
+export type FeedbackCategory = z.infer<typeof FeedbackCategorySchema>;
+export type FeedbackStatus = z.infer<typeof FeedbackStatusSchema>;
+export type FeedbackEntityType = z.infer<typeof FeedbackEntityTypeSchema>;
+export type FeedbackCreateInput = z.infer<typeof FeedbackCreateSchema>;
+export type FeedbackUpdateInput = z.infer<typeof FeedbackUpdateSchema>;
+export type FeedbackGithubConfigUpdate = z.infer<typeof FeedbackGithubConfigUpdateSchema>;

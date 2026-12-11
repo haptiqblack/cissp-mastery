@@ -2,6 +2,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import type { Context, MiddlewareHandler } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { hashPassword, randomToken, sha256Hex, verifyPassword } from '../db/crypto.js';
+import { validateAgentBearerToken } from '../feedback/service.js';
 
 export const SESSION_COOKIE_NAME = 'cissp_session';
 const SESSION_TTL_DAYS = 30;
@@ -176,9 +177,21 @@ export function authMiddleware(db: DatabaseSync, authEnabled: boolean): Middlewa
       await next();
       return;
     }
-    if (!validateSessionCookie(db, c)) {
-      return c.json({ error: 'Unauthorized' }, 401);
+    if (validateSessionCookie(db, c)) {
+      await next();
+      return;
     }
-    await next();
+
+    // Scoped Bearer token is ONLY valid on /api/feedback and /api/feedback/*
+    if (reqPath === '/api/feedback' || reqPath.startsWith('/api/feedback/')) {
+      const authHeader = c.req.header('authorization') ?? '';
+      const match = /^Bearer\s+(.+)$/i.exec(authHeader.trim());
+      if (match && validateAgentBearerToken(db, match[1])) {
+        await next();
+        return;
+      }
+    }
+
+    return c.json({ error: 'Unauthorized' }, 401);
   };
 }

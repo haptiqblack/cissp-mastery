@@ -1,5 +1,6 @@
 import { Database, Download, KeyRound, Lock, Sparkles, Upload } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { FeedbackSettingsSection } from '../components/FeedbackSettingsSection';
 import { useAppContext } from '../context/AuthContext';
 import { api, type SettingsResponse } from '../lib/api';
 
@@ -18,20 +19,20 @@ export function SettingsPage() {
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const loadSettings = async () => {
+  const loadSettings = useCallback(async () => {
     const s = await api.settings();
     setSettings(s);
     setExamDate(s.targetExamDate ?? '');
     setDailyMins(s.dailyMinutesGoal);
     setWeeklyDay(s.weeklyExamDay);
     setRetention(s.fsrsRetention);
-  };
+  }, []);
 
   useEffect(() => {
     void loadSettings();
-  }, []);
+  }, [loadSettings]);
 
-  const flash = (msg: string, isError = false) => {
+  const flash = useCallback((msg: string, isError = false) => {
     if (isError) {
       setErrorMsg(msg);
       setStatusMsg(null);
@@ -39,7 +40,7 @@ export function SettingsPage() {
       setStatusMsg(msg);
       setErrorMsg(null);
     }
-  };
+  }, []);
 
   const saveSchedule = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -298,6 +299,14 @@ export function SettingsPage() {
           </div>
         </div>
       </div>
+
+      {/* Feedback Inbox, Agent API & GitHub Mirror */}
+      <FeedbackSettingsSection
+        agentToken={settings.feedback.agentToken}
+        github={settings.feedback.github}
+        onConfigUpdated={loadSettings}
+        onFlash={flash}
+      />
 
       {/* Security Password Change */}
       {auth?.authEnabled && (

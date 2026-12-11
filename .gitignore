@@ -18,5 +18,7 @@ dist/
 .env
 .env.*
 !.env.example
+!.env.local.example
+.feedback-attachments/
 .DS_Store
 Thumbs.db

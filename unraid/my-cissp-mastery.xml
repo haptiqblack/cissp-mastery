@@ -22,4 +22,7 @@
   <Config Name="Trust Reverse Proxy Headers" Target="TRUST_PROXY" Default="true" Mode="" Description="Enable when behind NginxProxyManager or Cloudflared Tunnel" Type="Variable" Display="always" Required="true" Mask="false">true</Config>
   <Config Name="Timezone" Target="TZ" Default="America/Denver" Mode="" Description="Container timezone" Type="Variable" Display="always" Required="false" Mask="false">America/Denver</Config>
   <Config Name="Optional Gemini API Key" Target="GEMINI_API_KEY" Default="" Mode="" Description="Optional: leave blank for zero-cost offline mode, or set to enable the AI Tutor globally" Type="Variable" Display="always" Required="false" Mask="true"/>
+  <Config Name="Optional Agent Feedback Token" Target="AGENT_API_TOKEN" Default="" Mode="" Description="Optional: scoped Bearer token for /api/feedback (can also be generated in Settings)" Type="Variable" Display="always" Required="false" Mask="true"/>
+  <Config Name="Optional GitHub Feedback PAT" Target="GITHUB_TOKEN" Default="" Mode="" Description="Optional: fine-grained GitHub PAT (Issues: Read &amp; Write) to mirror feedback to GitHub Issues" Type="Variable" Display="always" Required="false" Mask="true"/>
+  <Config Name="Optional GitHub Feedback Repo" Target="GITHUB_REPO" Default="haptiqblack/cissp-mastery" Mode="" Description="Optional: owner/repo for GitHub Issues feedback mirror" Type="Variable" Display="always" Required="false" Mask="false">haptiqblack/cissp-mastery</Config>
 </Container>

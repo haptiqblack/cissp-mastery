@@ -26,6 +26,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (theme === 'dark') root.classList.add('dark');
     else root.classList.remove('dark');
     localStorage.setItem('cissp-theme', theme);
+
+    const iconEl = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
+    if (iconEl) {
+      iconEl.href = theme === 'light' ? '/icon-light.svg' : '/icon-dark.svg';
+    }
+    const themeColorEl = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+    if (themeColorEl) {
+      themeColorEl.content = theme === 'light' ? '#f8fafc' : '#0f172a';
+    }
   }, [theme]);
 
   const refreshTutor = useCallback(async () => {

@@ -36,3 +36,23 @@ pipeline\.venv\Scripts\python.exe pipeline\extract_pdfs.py
 pipeline\.venv\Scripts\python.exe pipeline\build_content_pack.py
 pipeline\.venv\Scripts\python.exe pipeline\validate_pack.py
 ```
+
+---
+
+## Feedback & Agent Triage
+
+Every screen includes a **Send Feedback** button, plus inline **Report** buttons on lessons, comprehension checks, flashcards, and exam questions (with optional screenshot attachment and automatic route/viewport/error diagnostics).
+
+1. **Direct Retrieval (Recommended):**
+   - In the app, go to **Settings → Agent API Token** and click **Generate Token**.
+   - Copy `.env.local.example` to `.env.local` (gitignored) and set `FEEDBACK_API_URL` and `AGENT_API_TOKEN`.
+   - Pull open feedback locally:
+     ```bash
+     npm run feedback:pull
+     ```
+   - Mark items resolved after fixing:
+     ```bash
+     npm run feedback -- resolve <id> --note "Fixed explanation" --commit <sha>
+     ```
+2. **Optional GitHub Issues Mirror:**
+   - Enable in **Settings → GitHub Issues Mirror** (or set `GITHUB_TOKEN` + `GITHUB_REPO` in Unraid) to mirror feedback metadata (slugs and your note only — never copyrighted question or book text) to GitHub Issues.

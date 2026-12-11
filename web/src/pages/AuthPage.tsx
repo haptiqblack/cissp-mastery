@@ -1,5 +1,6 @@
-import { Lock, ShieldCheck } from 'lucide-react';
+import { Lock } from 'lucide-react';
 import { useState } from 'react';
+import { BrandLogo } from '../components/BrandLogo';
 import { useAppContext } from '../context/AuthContext';
 import { api } from '../lib/api';
 
@@ -43,9 +44,7 @@ export function AuthPage() {
     <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950 p-4">
       <div className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-7 shadow-xl">
         <div className="flex flex-col items-center text-center mb-6">
-          <div className="w-12 h-12 rounded-2xl bg-indigo-600/15 border border-indigo-500/30 flex items-center justify-center text-indigo-600 dark:text-indigo-400 mb-3">
-            <ShieldCheck className="w-6 h-6" />
-          </div>
+          <BrandLogo className="w-14 h-14 mb-3" />
           <h1 className="text-xl font-bold">CISSP Mastery</h1>
           <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
             {needsSetup

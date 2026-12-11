@@ -12,6 +12,9 @@
     "dev": "npm run dev -w server",
     "build": "npm run build -w shared && npm run build -w server && npm run build -w web",
     "test": "npm test -w server",
-    "typecheck": "npm run typecheck -w shared && npm run typecheck -w server"
+    "typecheck": "npm run typecheck -w shared && npm run typecheck -w server",
+    "feedback": "node scripts/feedback-cli.mjs",
+    "feedback:list": "node scripts/feedback-cli.mjs list",
+    "feedback:pull": "node scripts/feedback-cli.mjs list --status open --download-attachments"
   }
 }

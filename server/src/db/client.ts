@@ -180,6 +180,41 @@ CREATE TABLE IF NOT EXISTS sessions (
   expires_at TEXT NOT NULL,
   user_agent TEXT NOT NULL DEFAULT ''
 );
+
+CREATE TABLE IF NOT EXISTS feedback_items (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  category TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'open',
+  title TEXT NOT NULL DEFAULT '',
+  message TEXT NOT NULL,
+  route TEXT NOT NULL DEFAULT '',
+  entity_type TEXT,
+  entity_slug TEXT,
+  entity_label TEXT,
+  diagnostics_json TEXT NOT NULL DEFAULT '{}',
+  attachment_filename TEXT,
+  attachment_mime TEXT,
+  attachment_size INTEGER,
+  github_issue_number INTEGER,
+  github_issue_url TEXT,
+  resolution_note TEXT,
+  resolved_commit TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  resolved_at TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_feedback_status_created ON feedback_items(status, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS feedback_config (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  agent_token_hash TEXT,
+  agent_token_hint TEXT,
+  github_token_enc TEXT,
+  github_repo TEXT,
+  github_sync_enabled INTEGER NOT NULL DEFAULT 0,
+  updated_at TEXT NOT NULL
+);
 `;
 
 export function openDatabase(dbPath: string): DatabaseSync {
@@ -193,10 +228,16 @@ export function openDatabase(dbPath: string): DatabaseSync {
   db.exec('PRAGMA synchronous = NORMAL;');
   db.exec(SCHEMA_SQL);
 
+  const nowIso = new Date().toISOString();
   db.prepare(
     `INSERT OR IGNORE INTO study_profile (id, daily_minutes_goal, weekly_exam_day, fsrs_retention, updated_at)
      VALUES (1, 45, 0, 0.90, ?)`
-  ).run(new Date().toISOString());
+  ).run(nowIso);
+
+  db.prepare(
+    `INSERT OR IGNORE INTO feedback_config (id, github_sync_enabled, updated_at)
+     VALUES (1, 0, ?)`
+  ).run(nowIso);
 
   return db;
 }

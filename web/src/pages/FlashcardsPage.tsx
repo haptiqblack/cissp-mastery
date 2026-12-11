@@ -1,8 +1,9 @@
-import { CheckCircle2, Eye, Layers, RotateCcw, Sparkles } from 'lucide-react';
+import { CheckCircle2, Eye, Layers, MessageSquarePlus, RotateCcw, Sparkles } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { TutorDrawer } from '../components/TutorDrawer';
 import { useAppContext } from '../context/AuthContext';
+import { useFeedback } from '../context/FeedbackContext';
 import { api, type FlashcardItem } from '../lib/api';
 
 const DOMAIN_OPTIONS = [
@@ -20,6 +21,7 @@ const DOMAIN_OPTIONS = [
 export function FlashcardsPage() {
   const [searchParams] = useSearchParams();
   const { tutor } = useAppContext();
+  const { isOpen: feedbackOpen, openFeedback } = useFeedback();
   const [domainId, setDomainId] = useState<number>(() => {
     const p = Number(searchParams.get('domain'));
     return p >= 1 && p <= 8 ? p : 0;
@@ -80,7 +82,7 @@ export function FlashcardsPage() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!current || tutorOpen) return;
+      if (!current || tutorOpen || feedbackOpen) return;
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
       if (e.code === 'Space') {
         e.preventDefault();
@@ -92,7 +94,7 @@ export function FlashcardsPage() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [current, flipped, rateCard, tutorOpen]);
+  }, [current, flipped, rateCard, tutorOpen, feedbackOpen]);
 
   return (
     <div className="max-w-3xl mx-auto space-y-5">
@@ -185,6 +187,22 @@ export function FlashcardsPage() {
                   {current.isNew ? 'New Card' : `Review #${(current.fsrsState?.reps ?? 0) + 1}`}
                 </span>
                 <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      openFeedback({
+                        category: 'content',
+                        entityType: 'flashcard',
+                        entitySlug: current.slug,
+                        entityLabel: `D${current.domainId} ${current.subdomainCode} (${current.cardType})`,
+                      })
+                    }
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-800 text-slate-400 hover:text-indigo-500 text-xs font-medium"
+                    title="Report an issue with this flashcard"
+                  >
+                    <MessageSquarePlus className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline">Report</span>
+                  </button>
                   {tutor.enabled && (
                     <button
                       onClick={() => setTutorOpen(true)}

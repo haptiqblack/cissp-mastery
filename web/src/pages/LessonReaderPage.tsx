@@ -4,6 +4,7 @@ import {
   Bookmark,
   CheckCircle2,
   Lightbulb,
+  MessageSquarePlus,
   Sparkles,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
@@ -12,11 +13,13 @@ import { Link, useParams } from 'react-router-dom';
 import remarkGfm from 'remark-gfm';
 import { TutorDrawer } from '../components/TutorDrawer';
 import { useAppContext } from '../context/AuthContext';
+import { useFeedback } from '../context/FeedbackContext';
 import { api, type LessonDetail } from '../lib/api';
 
 export function LessonReaderPage() {
   const { slug } = useParams<{ slug: string }>();
   const { tutor } = useAppContext();
+  const { openFeedback } = useFeedback();
   const [lesson, setLesson] = useState<LessonDetail | null>(null);
   const [notes, setNotes] = useState('');
   const [savingNotes, setSavingNotes] = useState(false);
@@ -93,6 +96,21 @@ export function LessonReaderPage() {
               <span>Ask AI Tutor</span>
             </button>
           )}
+          <button
+            onClick={() =>
+              openFeedback({
+                category: 'content',
+                entityType: 'lesson',
+                entitySlug: lesson.slug,
+                entityLabel: lesson.title,
+              })
+            }
+            className="p-2 rounded-xl border border-slate-200 dark:border-slate-800 text-slate-400 hover:text-indigo-500 transition"
+            title="Report issue with this lesson"
+            aria-label="Report issue with this lesson"
+          >
+            <MessageSquarePlus className="w-4 h-4" />
+          </button>
           <button
             onClick={() => void toggleBookmark()}
             className={`p-2 rounded-xl border transition ${
@@ -197,9 +215,27 @@ export function LessonReaderPage() {
                 key={q.id}
                 className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 space-y-3"
               >
-                <div className="text-sm font-medium">
-                  <span className="text-indigo-500 font-bold mr-1.5">Q{idx + 1}.</span>
-                  {q.stem}
+                <div className="flex items-start justify-between gap-2">
+                  <div className="text-sm font-medium">
+                    <span className="text-indigo-500 font-bold mr-1.5">Q{idx + 1}.</span>
+                    {q.stem}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      openFeedback({
+                        category: 'content',
+                        entityType: 'question',
+                        entitySlug: q.slug,
+                        entityLabel: `Check Q in ${lesson.title}`,
+                      })
+                    }
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-800 text-[11px] font-medium text-slate-500 hover:text-indigo-500 shrink-0"
+                    title="Report an issue with this question"
+                  >
+                    <MessageSquarePlus className="w-3 h-3" />
+                    <span>Report</span>
+                  </button>
                 </div>
                 <div className="grid gap-2">
                   {Object.entries(q.options).map(([letter, text]) => {

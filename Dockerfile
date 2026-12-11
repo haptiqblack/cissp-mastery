@@ -30,7 +30,7 @@ COPY --from=builder /app/shared/dist ./shared/dist
 COPY --from=builder /app/server/dist ./server/dist
 COPY --from=builder /app/web/dist ./web/dist
 
-RUN mkdir -p /data/seed /data/backups
+RUN mkdir -p /data/seed /data/backups /data/feedback-attachments
 
 ENV NODE_ENV=production \
     PORT=3000 \

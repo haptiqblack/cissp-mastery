@@ -5,15 +5,17 @@ import {
   Home,
   Layers,
   LogOut,
+  MessageSquarePlus,
   Moon,
   Search,
   Settings,
-  ShieldCheck,
   Sun,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { NavLink, Outlet } from 'react-router-dom';
 import { useAppContext } from '../context/AuthContext';
+import { FeedbackProvider, useFeedback } from '../context/FeedbackContext';
+import { BrandLogo } from './BrandLogo';
 import { SearchModal } from './SearchModal';
 
 const NAV_ITEMS = [
@@ -26,7 +28,16 @@ const NAV_ITEMS = [
 ];
 
 export function Layout() {
+  return (
+    <FeedbackProvider>
+      <LayoutShell />
+    </FeedbackProvider>
+  );
+}
+
+function LayoutShell() {
   const { auth, theme, toggleTheme, logout } = useAppContext();
+  const { openFeedback } = useFeedback();
   const [searchOpen, setSearchOpen] = useState(false);
 
   useEffect(() => {
@@ -45,9 +56,7 @@ export function Layout() {
       {/* Desktop Sidebar */}
       <aside className="hidden md:flex md:w-64 md:flex-col md:fixed md:inset-y-0 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
         <div className="flex items-center gap-2.5 px-5 py-4 border-b border-slate-200 dark:border-slate-800">
-          <div className="w-9 h-9 rounded-xl bg-indigo-600/15 border border-indigo-500/30 flex items-center justify-center text-indigo-600 dark:text-indigo-400">
-            <ShieldCheck className="w-5 h-5" />
-          </div>
+          <BrandLogo className="w-10 h-10 shrink-0" />
           <div>
             <div className="font-bold text-sm tracking-tight">CISSP Mastery</div>
             <div className="text-[11px] text-slate-500 dark:text-slate-400">2024 Exam Prep</div>
@@ -89,33 +98,50 @@ export function Layout() {
           ))}
         </nav>
 
-        <div className="p-3 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+        <div className="p-3 border-t border-slate-200 dark:border-slate-800 space-y-2">
           <button
-            onClick={toggleTheme}
-            className="flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition"
+            onClick={() => openFeedback()}
+            className="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold text-indigo-600 dark:text-indigo-300 bg-indigo-500/10 hover:bg-indigo-500/20 transition"
           >
-            {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-            <span>{theme === 'dark' ? 'Light' : 'Dark'}</span>
+            <MessageSquarePlus className="w-4 h-4 shrink-0" />
+            <span>Send Feedback</span>
           </button>
-          {auth?.authEnabled && (
+          <div className="flex items-center justify-between gap-2">
             <button
-              onClick={() => void logout()}
-              className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium text-slate-500 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition"
+              onClick={toggleTheme}
+              className="flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition"
             >
-              <LogOut className="w-4 h-4" />
-              <span>Sign Out</span>
+              {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+              <span>{theme === 'dark' ? 'Light' : 'Dark'}</span>
             </button>
-          )}
+            {auth?.authEnabled && (
+              <button
+                onClick={() => void logout()}
+                className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium text-slate-500 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition"
+              >
+                <LogOut className="w-4 h-4" />
+                <span>Sign Out</span>
+              </button>
+            )}
+          </div>
         </div>
       </aside>
 
       {/* Mobile Top Header */}
       <header className="md:hidden sticky top-0 z-30 flex items-center justify-between px-4 py-3 border-b border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur-sm">
         <div className="flex items-center gap-2">
-          <ShieldCheck className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
+          <BrandLogo className="w-7 h-7 shrink-0" />
           <span className="font-bold text-sm">CISSP Mastery</span>
         </div>
         <div className="flex items-center gap-1">
+          <button
+            onClick={() => openFeedback()}
+            className="p-2 rounded-lg text-indigo-600 dark:text-indigo-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+            aria-label="Send Feedback"
+            title="Send Feedback"
+          >
+            <MessageSquarePlus className="w-5 h-5" />
+          </button>
           <button
             onClick={() => setSearchOpen(true)}
             className="p-2 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"

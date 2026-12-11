@@ -9,7 +9,7 @@ export default defineConfig({
     tailwindcss(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['icon.svg'],
+      includeAssets: ['icon.svg', 'icon-light.svg', 'icon-dark.svg'],
       manifest: {
         name: 'CISSP Mastery',
         short_name: 'CISSP Mastery',

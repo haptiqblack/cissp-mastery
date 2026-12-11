@@ -4,6 +4,7 @@ import {
   Clock,
   Flag,
   Layers,
+  MessageSquarePlus,
   Sparkles,
   Strikethrough,
   XCircle,
@@ -12,6 +13,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { TutorDrawer } from '../components/TutorDrawer';
 import { useAppContext } from '../context/AuthContext';
+import { useFeedback } from '../context/FeedbackContext';
 import { api, type ExamQuestion, type ExamReviewItem, type ExamSessionDetail } from '../lib/api';
 
 function formatClock(totalSec: number): string {
@@ -26,6 +28,7 @@ function formatClock(totalSec: number): string {
 export function ExamRunnerPage() {
   const { id } = useParams<{ id: string }>();
   const { tutor } = useAppContext();
+  const { openFeedback } = useFeedback();
   const [session, setSession] = useState<ExamSessionDetail | null>(null);
   const [currentQ, setCurrentQ] = useState<ExamQuestion | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
@@ -251,6 +254,22 @@ export function ExamRunnerPage() {
                   </span>
                 </div>
                 <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      openFeedback({
+                        category: 'content',
+                        entityType: 'question',
+                        entitySlug: a.slug,
+                        entityLabel: `D${a.domainId} ${a.subdomainCode} (${a.source})`,
+                      })
+                    }
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-800 text-slate-500 hover:text-indigo-500 font-medium"
+                    title="Report an issue with this question"
+                  >
+                    <MessageSquarePlus className="w-3 h-3" />
+                    <span>Report</span>
+                  </button>
                   <Link
                     to={`/learn/${a.lessonSlug}`}
                     className="text-indigo-600 dark:text-indigo-400 hover:underline font-medium"
@@ -360,17 +379,35 @@ export function ExamRunnerPage() {
           <span>
             {currentQ.isMultiSelect ? 'Select ALL that apply' : 'Select the BEST answer'}
           </span>
-          <button
-            onClick={() => setFlagged((f) => !f)}
-            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-xs font-semibold transition ${
-              flagged
-                ? 'border-amber-500 bg-amber-500/15 text-amber-600 dark:text-amber-400'
-                : 'border-slate-200 dark:border-slate-800 text-slate-500'
-            }`}
-          >
-            <Flag className="w-3.5 h-3.5" />
-            <span>{flagged ? 'Flagged' : 'Flag'}</span>
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() =>
+                openFeedback({
+                  category: 'content',
+                  entityType: 'question',
+                  entitySlug: currentQ.slug,
+                  entityLabel: `D${currentQ.domainId} ${currentQ.subdomainCode} (${currentQ.source})`,
+                })
+              }
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-800 text-slate-500 hover:text-indigo-500 text-xs font-semibold transition"
+              title="Report an issue with this question"
+            >
+              <MessageSquarePlus className="w-3.5 h-3.5" />
+              <span>Report</span>
+            </button>
+            <button
+              onClick={() => setFlagged((f) => !f)}
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-xs font-semibold transition ${
+                flagged
+                  ? 'border-amber-500 bg-amber-500/15 text-amber-600 dark:text-amber-400'
+                  : 'border-slate-200 dark:border-slate-800 text-slate-500'
+              }`}
+            >
+              <Flag className="w-3.5 h-3.5" />
+              <span>{flagged ? 'Flagged' : 'Flag'}</span>
+            </button>
+          </div>
         </div>
 
         <div className="text-base sm:text-lg font-medium leading-relaxed text-slate-900 dark:text-white">

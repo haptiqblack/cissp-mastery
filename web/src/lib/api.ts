@@ -1,3 +1,5 @@
+import { collectDiagnostics, recordClientError } from './diagnostics';
+
 export class ApiError extends Error {
   constructor(
     public status: number,
@@ -29,6 +31,14 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       }
     } catch {
       // ignore non-json errors
+    }
+    if (!(res.status === 401 && path === '/api/auth/status')) {
+      recordClientError({
+        kind: 'api_error',
+        message: `${init?.method ?? 'GET'}: ${msg}`,
+        path,
+        status: res.status,
+      });
     }
     throw new ApiError(res.status, msg, data);
   }
@@ -285,6 +295,60 @@ export interface WeeklyDigest {
   recommendedAction: string;
 }
 
+export interface AgentTokenStatus {
+  configured: boolean;
+  source: 'env' | 'settings' | 'none';
+  hint: string | null;
+}
+
+export interface GithubSyncStatus {
+  enabled: boolean;
+  configured: boolean;
+  source: 'env' | 'settings' | 'none';
+  repo: string | null;
+  tokenHint: string | null;
+}
+
+export type FeedbackCategory = 'bug' | 'content' | 'ux' | 'idea';
+export type FeedbackStatus = 'open' | 'in_progress' | 'resolved' | 'wont_fix';
+export type FeedbackEntityType = 'lesson' | 'flashcard' | 'question' | 'exam';
+
+export interface FeedbackItem {
+  id: number;
+  category: FeedbackCategory;
+  status: FeedbackStatus;
+  title: string;
+  message: string;
+  route: string;
+  entityType: FeedbackEntityType | null;
+  entitySlug: string | null;
+  entityLabel: string | null;
+  diagnostics: Record<string, unknown>;
+  hasAttachment: boolean;
+  attachmentMime: string | null;
+  attachmentSize: number | null;
+  githubIssueNumber: number | null;
+  githubIssueUrl: string | null;
+  resolutionNote: string | null;
+  resolvedCommit: string | null;
+  createdAt: string;
+  updatedAt: string;
+  resolvedAt: string | null;
+}
+
+export interface FeedbackCounts {
+  open: number;
+  in_progress: number;
+  resolved: number;
+  wont_fix: number;
+  total: number;
+}
+
+export interface FeedbackListResponse {
+  items: FeedbackItem[];
+  counts: FeedbackCounts;
+}
+
 export interface SettingsResponse {
   targetExamDate: string | null;
   dailyMinutesGoal: number;
@@ -292,6 +356,10 @@ export interface SettingsResponse {
   fsrsRetention: number;
   updatedAt: string;
   tutor: TutorStatus;
+  feedback: {
+    agentToken: AgentTokenStatus;
+    github: GithubSyncStatus;
+  };
   contentMeta: Record<string, string>;
 }
 
@@ -466,5 +534,75 @@ export const api = {
   createBackup: () =>
     request<{ ok: boolean; filename: string; sizeBytes: number }>('/api/admin/backup', {
       method: 'POST',
+    }),
+
+  listFeedback: (status?: FeedbackStatus | 'all', category?: FeedbackCategory | 'all') => {
+    const qs = new URLSearchParams();
+    if (status && status !== 'all') qs.set('status', status);
+    if (category && category !== 'all') qs.set('category', category);
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return request<FeedbackListResponse>(`/api/feedback${suffix}`);
+  },
+  createFeedback: (payload: {
+    category: FeedbackCategory;
+    title?: string;
+    message: string;
+    route?: string;
+    entityType?: FeedbackEntityType | null;
+    entitySlug?: string | null;
+    entityLabel?: string | null;
+    attachment?: {
+      mimeType: 'image/png' | 'image/jpeg' | 'image/webp';
+      filename?: string;
+      dataBase64: string;
+    } | null;
+  }) =>
+    request<{
+      ok: boolean;
+      item: FeedbackItem;
+      githubSync: { synced: boolean; issueNumber?: number; issueUrl?: string; error?: string };
+    }>('/api/feedback', {
+      method: 'POST',
+      body: JSON.stringify({
+        ...payload,
+        diagnostics: collectDiagnostics(),
+      }),
+    }),
+  updateFeedback: (
+    id: number,
+    payload: {
+      status?: FeedbackStatus;
+      resolutionNote?: string | null;
+      resolvedCommit?: string | null;
+    },
+  ) =>
+    request<{ ok: boolean; item: FeedbackItem }>(`/api/feedback/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+  deleteFeedback: (id: number) =>
+    request<{ ok: boolean }>(`/api/feedback/${id}`, { method: 'DELETE' }),
+  syncFeedbackGithub: (id: number) =>
+    request<{ ok: boolean; item: FeedbackItem }>(`/api/feedback/${id}/sync-github`, {
+      method: 'POST',
+    }),
+  generateAgentToken: () =>
+    request<{ ok: boolean; token: string; agentToken: AgentTokenStatus }>(
+      '/api/settings/feedback/agent-token',
+      { method: 'POST' },
+    ),
+  revokeAgentToken: () =>
+    request<{ ok: boolean; agentToken: AgentTokenStatus }>(
+      '/api/settings/feedback/agent-token',
+      { method: 'DELETE' },
+    ),
+  saveFeedbackGithubConfig: (payload: { enabled: boolean; repo?: string; token?: string }) =>
+    request<{ ok: boolean; github: GithubSyncStatus }>('/api/settings/feedback/github', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  clearFeedbackGithubConfig: () =>
+    request<{ ok: boolean; github: GithubSyncStatus }>('/api/settings/feedback/github', {
+      method: 'DELETE',
     }),
 };

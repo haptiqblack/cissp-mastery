@@ -52,9 +52,16 @@ function LayoutShell() {
   }, []);
 
   return (
-    <div className="min-h-screen flex flex-col md:flex-row bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
-      {/* Desktop Sidebar */}
-      <aside className="hidden md:flex md:w-64 md:flex-col md:fixed md:inset-y-0 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+    <div className="min-h-[100dvh] flex flex-col md:flex-row bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
+      {/* Desktop / iPad Sidebar */}
+      <aside
+        className="hidden md:flex md:w-64 md:flex-col md:fixed md:inset-y-0 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900"
+        style={{
+          paddingTop: 'env(safe-area-inset-top)',
+          paddingBottom: 'env(safe-area-inset-bottom)',
+          paddingLeft: 'env(safe-area-inset-left)',
+        }}
+      >
         <div className="flex items-center gap-2.5 px-5 py-4 border-b border-slate-200 dark:border-slate-800">
           <BrandLogo className="w-10 h-10 shrink-0" />
           <div>
@@ -78,7 +85,7 @@ function LayoutShell() {
           </button>
         </div>
 
-        <nav className="flex-1 px-3 space-y-1">
+        <nav className="flex-1 overflow-y-auto px-3 space-y-1">
           {NAV_ITEMS.map(({ to, label, icon: Icon, end }) => (
             <NavLink
               key={to}
@@ -168,7 +175,7 @@ function LayoutShell() {
       </header>
 
       {/* Main Content */}
-      <main className="flex-1 md:pl-64 pb-[calc(5rem+env(safe-area-inset-bottom))] md:pb-8">
+      <main className="flex-1 md:pl-64 pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:pb-8 md:pt-[env(safe-area-inset-top)] md:pr-[env(safe-area-inset-right)]">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 py-5 sm:py-7">
           <Outlet />
         </div>
@@ -189,12 +196,12 @@ function LayoutShell() {
             to={to}
             end={end}
             className={({ isActive }) =>
-              `flex flex-col items-center justify-center py-2 text-[10px] font-medium ${
+              `flex flex-col items-center justify-center min-h-[54px] py-2 text-[11px] font-medium ${
                 isActive ? 'text-indigo-600 dark:text-indigo-400' : 'text-slate-500 dark:text-slate-400'
               }`
             }
           >
-            <Icon className="w-4 h-4 mb-0.5" />
+            <Icon className="w-5 h-5 mb-0.5" />
             <span className="truncate">{label}</span>
           </NavLink>
         ))}

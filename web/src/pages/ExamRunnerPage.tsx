@@ -433,7 +433,7 @@ export function ExamRunnerPage() {
               <div
                 key={letter}
                 onClick={() => toggleChoice(letter)}
-                className={`flex items-center justify-between gap-3 p-3.5 rounded-xl border cursor-pointer transition ${cardCls}`}
+                className={`flex items-center justify-between gap-3 min-h-[52px] p-3.5 rounded-xl border cursor-pointer transition ${cardCls}`}
               >
                 <div className={`text-sm flex-1 ${isElim ? 'line-through opacity-45' : ''}`}>
                   <span className="font-bold mr-2.5 text-indigo-600 dark:text-indigo-400">{letter}.</span>
@@ -503,14 +503,14 @@ export function ExamRunnerPage() {
             <button
               onClick={() => void handleSubmitAnswer()}
               disabled={selected.length === 0 || submitting}
-              className="px-6 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-semibold transition disabled:opacity-40"
+              className="w-full sm:w-auto min-h-[46px] px-6 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-semibold transition disabled:opacity-40"
             >
               {submitting ? 'Submitting...' : session.mode === 'cat' ? 'Submit & Next' : 'Submit Answer'}
             </button>
           ) : (
             <button
               onClick={() => void handleContinueAfterFeedback()}
-              className="px-6 py-2.5 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-sm font-semibold"
+              className="w-full sm:w-auto min-h-[46px] px-6 py-2.5 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-sm font-semibold"
             >
               {instantFeedback.sessionCompleted ? 'View Exam Summary' : 'Next Question →'}
             </button>

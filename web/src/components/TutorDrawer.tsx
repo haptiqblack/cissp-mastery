@@ -69,10 +69,16 @@ export function TutorDrawer({
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-slate-950/60 backdrop-blur-xs" onClick={onClose}>
       <aside
-        className="w-full max-w-lg h-full bg-white dark:bg-slate-900 border-l border-slate-200 dark:border-slate-800 flex flex-col shadow-2xl"
+        className="w-full max-w-lg h-[100dvh] bg-white dark:bg-slate-900 border-l border-slate-200 dark:border-slate-800 flex flex-col shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between px-4 py-3 border-b border-slate-200 dark:border-slate-800">
+        <div
+          className="flex items-center justify-between px-4 pb-3 border-b border-slate-200 dark:border-slate-800"
+          style={{
+            paddingTop: 'max(0.75rem, env(safe-area-inset-top))',
+            paddingRight: 'max(1rem, env(safe-area-inset-right))',
+          }}
+        >
           <div className="min-w-0">
             <div className="flex items-center gap-2 text-indigo-600 dark:text-indigo-400 font-semibold text-sm">
               <Sparkles className="w-4 h-4" />
@@ -143,7 +149,11 @@ export function TutorDrawer({
             e.preventDefault();
             void sendPrompt(input);
           }}
-          className="p-3 border-t border-slate-200 dark:border-slate-800 flex items-center gap-2"
+          className="px-3 pt-3 border-t border-slate-200 dark:border-slate-800 flex items-center gap-2"
+          style={{
+            paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))',
+            paddingRight: 'max(0.75rem, env(safe-area-inset-right))',
+          }}
         >
           <input
             type="text"

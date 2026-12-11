@@ -241,7 +241,7 @@ export function FeedbackModal({ open, preset, onClose }: FeedbackModalProps) {
       <div
         onPaste={handlePaste}
         onClick={(e) => e.stopPropagation()}
-        className="w-full sm:max-w-lg rounded-t-2xl sm:rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xl overflow-hidden max-h-[92vh] flex flex-col"
+        className="w-full sm:max-w-lg rounded-t-2xl sm:rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xl overflow-hidden max-h-[90dvh] flex flex-col"
       >
         <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-200 dark:border-slate-800">
           <div className="flex items-center gap-2 font-bold text-sm">
@@ -291,7 +291,11 @@ export function FeedbackModal({ open, preset, onClose }: FeedbackModalProps) {
             </div>
           </div>
         ) : (
-          <form onSubmit={handleSubmit} className="p-5 space-y-4 overflow-y-auto">
+          <form
+            onSubmit={handleSubmit}
+            className="px-5 pt-5 space-y-4 overflow-y-auto"
+            style={{ paddingBottom: 'max(1.25rem, env(safe-area-inset-bottom))' }}
+          >
             {/* Category Pills */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               {CATEGORIES.map(({ id, label, icon: Icon }) => {

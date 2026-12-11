@@ -990,6 +990,9 @@ export function createApp(opts: AppOptions): Hono {
       if (c.req.path.startsWith('/api/')) {
         return c.json({ error: 'Not found' }, 404);
       }
+      if (/\.(png|jpg|jpeg|webp|svg|ico|webmanifest|js|css|map|woff2?)$/i.test(c.req.path)) {
+        return c.text('Not found', 404);
+      }
       const indexPath = path.join(opts.staticDir!, 'index.html');
       if (fs.existsSync(indexPath)) {
         return c.html(fs.readFileSync(indexPath, 'utf8'));

@@ -103,7 +103,12 @@ export function FlashcardsPage() {
           <h1 className="text-2xl font-bold tracking-tight">Flashcards Studio</h1>
           <p className="text-xs text-slate-500 dark:text-slate-400">
             {mode === 'srs'
-              ? `${counts.dueTotal} due • ${counts.newTotal} new remaining • Keyboard: Space to flip, 1–4 to rate`
+              ? (
+                  <>
+                    {counts.dueTotal} due • {counts.newTotal} new remaining
+                    <span className="hidden md:inline"> • Keyboard: Space to flip, 1–4 to rate</span>
+                  </>
+                )
               : 'Free Cram Mode — review random cards without altering FSRS schedules'}
           </p>
         </div>
@@ -180,7 +185,16 @@ export function FlashcardsPage() {
           </div>
 
           {/* Card Body */}
-          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 sm:p-8 min-h-[300px] flex flex-col justify-between shadow-sm">
+          <div
+            onClick={(e) => {
+              if (flipped) return;
+              if ((e.target as HTMLElement).closest('button, a')) return;
+              setFlipped(true);
+            }}
+            className={`rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 sm:p-8 min-h-[280px] sm:min-h-[320px] flex flex-col justify-between shadow-sm ${
+              !flipped ? 'cursor-pointer' : ''
+            }`}
+          >
             <div>
               <div className="flex items-center justify-between gap-2 mb-4">
                 <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-indigo-500/15 text-indigo-600 dark:text-indigo-400">
@@ -253,16 +267,18 @@ export function FlashcardsPage() {
             ) : (
               <button
                 onClick={() => setFlipped(true)}
-                className="mt-8 w-full py-3.5 rounded-xl bg-slate-900 dark:bg-indigo-600 text-white font-semibold text-sm flex items-center justify-center gap-2 hover:opacity-95 transition"
+                className="mt-8 w-full min-h-[50px] py-3.5 rounded-xl bg-slate-900 dark:bg-indigo-600 text-white font-semibold text-sm flex items-center justify-center gap-2 hover:opacity-95 transition"
               >
                 <Eye className="w-4 h-4" />
-                <span>Show Answer (Space)</span>
+                <span>
+                  Show Answer <span className="hidden md:inline">(Space)</span>
+                </span>
               </button>
             )}
           </div>
 
           {flipped && (
-            <div className="grid grid-cols-4 gap-2.5">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
               {(
                 [
                   { rating: 1, label: 'Again', cls: 'bg-rose-600 hover:bg-rose-500 text-white' },
@@ -274,7 +290,7 @@ export function FlashcardsPage() {
                 <button
                   key={b.rating}
                   onClick={() => void rateCard(b.rating)}
-                  className={`py-3 px-2 rounded-xl flex flex-col items-center justify-center transition ${b.cls}`}
+                  className={`min-h-[54px] py-3 px-2 rounded-xl flex flex-col items-center justify-center transition ${b.cls}`}
                 >
                   <span className="text-xs sm:text-sm font-bold">
                     {b.rating}. {b.label}

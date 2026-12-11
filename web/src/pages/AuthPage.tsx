@@ -41,7 +41,13 @@ export function AuthPage() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950 p-4">
+    <div
+      className="min-h-[100dvh] flex items-center justify-center bg-slate-50 dark:bg-slate-950 p-4"
+      style={{
+        paddingTop: 'max(1rem, env(safe-area-inset-top))',
+        paddingBottom: 'max(1rem, env(safe-area-inset-bottom))',
+      }}
+    >
       <div className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-7 shadow-xl">
         <div className="flex flex-col items-center text-center mb-6">
           <BrandLogo className="w-14 h-14 mb-3" />

@@ -126,3 +126,16 @@ mark {
 .flashcard-front-prose strong {
   @apply text-indigo-600 dark:text-indigo-400 font-bold;
 }
+
+/* Inline Markdown for lesson callouts (Think Like a Manager, Exam Traps, Key Takeaways) */
+.inline-prose p {
+  @apply m-0 leading-relaxed;
+}
+
+.inline-prose strong {
+  @apply font-semibold text-slate-900 dark:text-white;
+}
+
+.inline-prose code {
+  @apply px-1.5 py-0.5 rounded bg-slate-200/70 dark:bg-slate-800 text-indigo-700 dark:text-indigo-300 text-[12px] font-mono;
+}

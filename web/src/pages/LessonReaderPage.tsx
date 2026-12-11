@@ -252,9 +252,9 @@ export function LessonReaderPage() {
             <Lightbulb className="w-4 h-4" />
             <span>Think Like a Manager (CISSP Lens)</span>
           </div>
-          <p className="text-sm text-slate-800 dark:text-amber-100/90 leading-relaxed">
-            {lesson.managerMindset}
-          </p>
+          <div className="inline-prose text-sm text-slate-800 dark:text-amber-100/90 leading-relaxed">
+            <ReactMarkdown remarkPlugins={[remarkGfm]}>{lesson.managerMindset}</ReactMarkdown>
+          </div>
         </div>
 
         {/* Main Markdown Lesson */}
@@ -274,7 +274,9 @@ export function LessonReaderPage() {
             {lesson.examTraps.map((trap, i) => (
               <li key={i} className="flex gap-2">
                 <span className="text-rose-500 font-bold">•</span>
-                <span>{trap}</span>
+                <div className="inline-prose min-w-0">
+                  <ReactMarkdown remarkPlugins={[remarkGfm]}>{trap}</ReactMarkdown>
+                </div>
               </li>
             ))}
           </ul>
@@ -289,7 +291,9 @@ export function LessonReaderPage() {
             {lesson.keyTakeaways.map((k, i) => (
               <li key={i} className="flex gap-2">
                 <span className="text-emerald-500 font-bold">✓</span>
-                <span>{k}</span>
+                <div className="inline-prose min-w-0">
+                  <ReactMarkdown remarkPlugins={[remarkGfm]}>{k}</ReactMarkdown>
+                </div>
               </li>
             ))}
           </ul>

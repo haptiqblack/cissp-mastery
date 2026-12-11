@@ -57,6 +57,13 @@ const CATEGORIES: Array<{
 
 const MAX_BYTES = 5 * 1024 * 1024;
 const ALLOWED_MIME = new Set(['image/png', 'image/jpeg', 'image/webp']);
+const CONTENT_QUICK_REASONS = [
+  'Formatting off',
+  'Unclear wording',
+  'Needs more explanation',
+  'Answer / distractor issue',
+  'Typo / grammar',
+] as const;
 
 function readFileAsAttachment(file: File): Promise<{
   mimeType: 'image/png' | 'image/jpeg' | 'image/webp';
@@ -95,6 +102,7 @@ export function FeedbackModal({ open, preset, onClose }: FeedbackModalProps) {
   const [category, setCategory] = useState<FeedbackCategory>('bug');
   const [title, setTitle] = useState('');
   const [message, setMessage] = useState('');
+  const [selectedReasons, setSelectedReasons] = useState<string[]>([]);
   const [entityType, setEntityType] = useState<FeedbackEntityType | null>(null);
   const [entitySlug, setEntitySlug] = useState<string | null>(null);
   const [entityLabel, setEntityLabel] = useState<string | null>(null);
@@ -119,6 +127,7 @@ export function FeedbackModal({ open, preset, onClose }: FeedbackModalProps) {
     setCategory(preset?.category ?? 'bug');
     setTitle(preset?.title ?? '');
     setMessage('');
+    setSelectedReasons([]);
     setEntityType(preset?.entityType ?? null);
     setEntitySlug(preset?.entitySlug ?? null);
     setEntityLabel(preset?.entityLabel ?? null);
@@ -169,19 +178,36 @@ export function FeedbackModal({ open, preset, onClose }: FeedbackModalProps) {
     }
   };
 
+  const toggleReason = (reason: string) => {
+    setSelectedReasons((prev) =>
+      prev.includes(reason) ? prev.filter((r) => r !== reason) : [...prev, reason],
+    );
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (message.trim().length < 3) {
-      setErrorMsg('Please enter at least a short note (3+ characters).');
+    const trimmedMsg = message.trim();
+    if (trimmedMsg.length < 3 && selectedReasons.length === 0) {
+      setErrorMsg('Select a quick reason or enter at least a short note (3+ characters).');
       return;
     }
+    const finalTitle =
+      title.trim() ||
+      (selectedReasons.length > 0 ? selectedReasons.join(' • ').slice(0, 140) : '');
+    const finalMessage =
+      selectedReasons.length > 0 && trimmedMsg
+        ? `[${selectedReasons.join(', ')}]\n\n${trimmedMsg}`
+        : selectedReasons.length > 0
+          ? `Quick report: ${selectedReasons.join(', ')}`
+          : trimmedMsg;
+
     setSubmitting(true);
     setErrorMsg(null);
     try {
       const res = await api.createFeedback({
         category,
-        title: title.trim(),
-        message: message.trim(),
+        title: finalTitle,
+        message: finalMessage,
         route,
         entityType,
         entitySlug,
@@ -317,6 +343,34 @@ export function FeedbackModal({ open, preset, onClose }: FeedbackModalProps) {
               </div>
             )}
 
+            {/* Quick Content Reasons */}
+            {(category === 'content' || entityType !== null) && (
+              <div className="space-y-1.5">
+                <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                  Quick reasons (optional — tap to include)
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {CONTENT_QUICK_REASONS.map((reason) => {
+                    const selected = selectedReasons.includes(reason);
+                    return (
+                      <button
+                        key={reason}
+                        type="button"
+                        onClick={() => toggleReason(reason)}
+                        className={`px-2.5 py-1 rounded-full border text-[11px] font-semibold transition ${
+                          selected
+                            ? 'border-indigo-500 bg-indigo-600/15 text-indigo-600 dark:text-indigo-300'
+                            : 'border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-600 dark:text-slate-300 hover:border-indigo-400'
+                        }`}
+                      >
+                        {reason}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
             <div className="space-y-2.5">
               <input
                 type="text"
@@ -328,7 +382,7 @@ export function FeedbackModal({ open, preset, onClose }: FeedbackModalProps) {
               />
               <textarea
                 autoFocus
-                required
+                required={selectedReasons.length === 0}
                 rows={4}
                 maxLength={4000}
                 value={message}
@@ -431,7 +485,7 @@ export function FeedbackModal({ open, preset, onClose }: FeedbackModalProps) {
               </button>
               <button
                 type="submit"
-                disabled={submitting || message.trim().length < 3}
+                disabled={submitting || (message.trim().length < 3 && selectedReasons.length === 0)}
                 className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold disabled:opacity-40"
               >
                 {submitting ? 'Sending...' : 'Submit Feedback'}

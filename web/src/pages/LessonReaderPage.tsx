@@ -105,11 +105,12 @@ export function LessonReaderPage() {
                 entityLabel: lesson.title,
               })
             }
-            className="p-2 rounded-xl border border-slate-200 dark:border-slate-800 text-slate-400 hover:text-indigo-500 transition"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-500 hover:text-indigo-500 transition"
             title="Report issue with this lesson"
             aria-label="Report issue with this lesson"
           >
-            <MessageSquarePlus className="w-4 h-4" />
+            <MessageSquarePlus className="w-3.5 h-3.5" />
+            <span>Report</span>
           </button>
           <button
             onClick={() => void toggleBookmark()}

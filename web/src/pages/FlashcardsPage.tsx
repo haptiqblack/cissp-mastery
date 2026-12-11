@@ -201,7 +201,7 @@ export function FlashcardsPage() {
                     title="Report an issue with this flashcard"
                   >
                     <MessageSquarePlus className="w-3.5 h-3.5" />
-                    <span className="hidden sm:inline">Report</span>
+                    <span>Report</span>
                   </button>
                   {tutor.enabled && (
                     <button

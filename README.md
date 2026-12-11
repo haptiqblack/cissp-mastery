@@ -1,4 +1,12 @@
-# CISSP Mastery — Self-Hosted Study & CAT Exam Simulator
+<div align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="web/public/icon-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="web/public/icon-light.svg">
+    <img alt="CISSP Mastery — Athena's Owl & Aegis" src="web/public/icon-dark.svg" width="96" height="96">
+  </picture>
+  <h1>CISSP Mastery</h1>
+  <p><strong>Self-Hosted Study Engine &amp; CAT Exam Simulator</strong></p>
+</div>
 
 A mobile-friendly PWA and study engine built for Unraid (`Tower`) covering the **ISC2 CISSP 2024 Exam Outline** across all 8 domains:
 

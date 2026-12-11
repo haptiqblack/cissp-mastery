@@ -10,6 +10,7 @@
   <Overview>Self-hosted CISSP 2024 Learning, FSRS Spaced Repetition, and CAT Adaptive Exam Simulator PWA.</Overview>
   <Category>Productivity: Tools:</Category>
   <WebUI>http://[IP]:[PORT:8430]</WebUI>
+  <Icon>https://raw.githubusercontent.com/haptiqblack/cissp-mastery/main/web/public/icon-dark.svg</Icon>
   <ExtraParams/>
   <PostArgs/>
   <DateInstalled/>

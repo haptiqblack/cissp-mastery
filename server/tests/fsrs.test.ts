@@ -1,15 +1,20 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { createApp } from '../src/app.js';
 import { openDatabase } from '../src/db/client.js';
 import { importContentPack } from '../src/db/importer.js';
 import {
   enqueueMissedQuestion,
   getDueFlashcards,
+  getLessonFlashcardProgress,
   getPreviewIntervals,
   recordFsrsReview,
 } from '../src/engine/fsrs.js';
+import { getMasteryAnalytics } from '../src/engine/mastery.js';
+import { getDailyMission } from '../src/engine/planner.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PACK_PATH = path.resolve(__dirname, '../../pipeline/output/content-pack.json');
@@ -58,6 +63,75 @@ describe('FSRS-5 spaced repetition engine', () => {
       expect(remRow.lapses).toBe(1);
     } finally {
       db.close();
+    }
+  });
+
+  it('tracks Reviewed lessons, filters lesson flashcards, and auto-promotes to Mastered at 80% retention', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cissp-mastery-'));
+    const db = openDatabase(path.join(tmpDir, 'app.db'));
+    try {
+      const pack = JSON.parse(fs.readFileSync(PACK_PATH, 'utf8'));
+      importContentPack(db, pack);
+      const app = createApp({ db, dataDir: tmpDir, authEnabled: false });
+
+      // Pick first Domain 1 lesson
+      const firstLesson = db
+        .prepare('SELECT id, slug, title, estimated_minutes FROM lessons ORDER BY domain_id ASC, order_index ASC LIMIT 1')
+        .get() as { id: number; slug: string; title: string; estimated_minutes: number };
+
+      // 1. Mark lesson as reviewed via API
+      const patchRes = await app.request(`/api/lessons/${firstLesson.slug}/progress`, {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ status: 'reviewed' }),
+      });
+      expect(patchRes.status).toBe(200);
+      const patchBody = (await patchRes.json()) as { status: string; autoPromoted: boolean };
+      expect(patchBody.status).toBe('reviewed');
+      expect(patchBody.autoPromoted).toBe(false);
+
+      // 2. Dashboard advances nextLesson & counts reviewed lesson; masteryScore gets 50% lesson credit
+      const mission = getDailyMission(db);
+      expect(mission.nextLesson?.slug).not.toBe(firstLesson.slug);
+      expect(mission.queueCounts.lessonsReviewedTotal).toBe(1);
+      expect(mission.queueCounts.lessonsCompletedTotal).toBe(0);
+      expect(mission.todayProgress.lessonsCompleted).toBe(1);
+
+      const analyticsBefore = getMasteryAnalytics(db);
+      expect(analyticsBefore.domains[0].lessonsReviewed).toBe(1);
+      expect(analyticsBefore.domains[0].lessonsMastered).toBe(0);
+
+      // 3. Filter due flashcards to that lesson only
+      const lessonDeck = getDueFlashcards(db, { lessonSlug: firstLesson.slug, limit: 50, includeNew: true });
+      expect(lessonDeck.items.length).toBeGreaterThan(0);
+      expect(lessonDeck.items.every((c) => c.lessonSlug === firstLesson.slug)).toBe(true);
+
+      // 4. Retain >= 80% of that lesson's flashcards (Easy -> Review state immediately) -> auto-promotes to mastered
+      const needed = Math.ceil(lessonDeck.items.length * 0.8);
+      const now = new Date();
+      let promotedResult: { slug: string; title: string } | null = null;
+      for (let i = 0; i < needed; i++) {
+        const res = recordFsrsReview(db, 'flashcard', lessonDeck.items[i].id, 4, 2500, now);
+        if (res.lessonPromoted) promotedResult = res.lessonPromoted;
+      }
+      expect(promotedResult?.slug).toBe(firstLesson.slug);
+
+      const progressAfter = getLessonFlashcardProgress(db, firstLesson.id, now);
+      expect(progressAfter.retained).toBe(needed);
+      expect(progressAfter.pct).toBeGreaterThanOrEqual(80);
+
+      const lpRow = db
+        .prepare('SELECT status FROM lesson_progress WHERE lesson_id = ?')
+        .get(firstLesson.id) as { status: string };
+      expect(lpRow.status).toBe('mastered');
+
+      // Re-verifying no double counting of lessons_completed
+      const missionAfter = getDailyMission(db);
+      expect(missionAfter.todayProgress.lessonsCompleted).toBe(1);
+      expect(missionAfter.queueCounts.lessonsCompletedTotal).toBe(1);
+    } finally {
+      db.close();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
 });

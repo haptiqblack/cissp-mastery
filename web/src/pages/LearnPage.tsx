@@ -86,8 +86,12 @@ export function LearnPage() {
           });
 
           const isOpen = expanded.has(dom.id) || filterText.trim().length > 0 || onlyBookmarked;
-          const masteredCount = lessons.filter((l) => l.domainId === dom.id && l.status === 'mastered').length;
-          const totalCount = lessons.filter((l) => l.domainId === dom.id).length;
+          const domAllLessons = lessons.filter((l) => l.domainId === dom.id);
+          const reviewedOrMasteredCount = domAllLessons.filter(
+            (l) => l.status === 'reviewed' || l.status === 'mastered',
+          ).length;
+          const masteredCount = domAllLessons.filter((l) => l.status === 'mastered').length;
+          const totalCount = domAllLessons.length;
 
           if ((filterText.trim() || onlyBookmarked) && domLessons.length === 0) return null;
 
@@ -107,7 +111,7 @@ export function LearnPage() {
                     <span>{dom.weightPct}% Exam Weight</span>
                     <span>•</span>
                     <span>
-                      {masteredCount}/{totalCount} Mastered
+                      {reviewedOrMasteredCount}/{totalCount} Reviewed • {masteredCount} Mastered
                     </span>
                   </div>
                   <div className="text-base font-bold mt-0.5 truncate">{dom.name}</div>
@@ -146,12 +150,46 @@ export function LearnPage() {
                         <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 line-clamp-1">
                           {les.summary}
                         </div>
+                        {les.flashcardProgress && les.flashcardProgress.total > 0 && (
+                          <div className="mt-2 max-w-sm space-y-1">
+                            <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
+                              <span>
+                                Flashcards: {les.flashcardProgress.retained}/{les.flashcardProgress.total} retained ({les.flashcardProgress.pct}%)
+                                {les.flashcardProgress.learning > 0
+                                  ? ` • ${les.flashcardProgress.learning} learning`
+                                  : ''}
+                              </span>
+                            </div>
+                            <div className="w-full h-1.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden flex">
+                              <div
+                                className="h-full bg-emerald-500 transition-all"
+                                style={{
+                                  width: `${Math.round(
+                                    (les.flashcardProgress.retained / les.flashcardProgress.total) * 100,
+                                  )}%`,
+                                }}
+                              />
+                              <div
+                                className="h-full bg-indigo-500/70 transition-all"
+                                style={{
+                                  width: `${Math.round(
+                                    (les.flashcardProgress.learning / les.flashcardProgress.total) * 100,
+                                  )}%`,
+                                }}
+                              />
+                            </div>
+                          </div>
+                        )}
                       </div>
 
                       <div className="shrink-0 mt-1">
                         {les.status === 'mastered' ? (
                           <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 text-[11px] font-semibold">
-                            <CheckCircle2 className="w-3.5 h-3.5" /> Mastered
+                            <CheckCircle2 className="w-3.5 h-3.5" /> Mastered ★
+                          </span>
+                        ) : les.status === 'reviewed' ? (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-sky-500/15 text-sky-600 dark:text-sky-400 text-[11px] font-semibold">
+                            <CheckCircle2 className="w-3.5 h-3.5" /> Reviewed ✓
                           </span>
                         ) : les.status === 'in_progress' ? (
                           <span className="inline-flex px-2.5 py-1 rounded-full bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 text-[11px] font-semibold">

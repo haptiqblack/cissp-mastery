@@ -1,4 +1,4 @@
-import { CheckCircle2, Eye, MessageSquarePlus, RotateCcw, Sparkles } from 'lucide-react';
+import { CheckCircle2, Eye, MessageSquarePlus, RotateCcw, Sparkles, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -21,9 +21,10 @@ const DOMAIN_OPTIONS = [
 ];
 
 export function FlashcardsPage() {
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { tutor } = useAppContext();
   const { isOpen: feedbackOpen, openFeedback } = useFeedback();
+  const lessonSlug = searchParams.get('lesson')?.trim() || undefined;
   const [domainId, setDomainId] = useState<number>(() => {
     const p = Number(searchParams.get('domain'));
     return p >= 1 && p <= 8 ? p : 0;
@@ -34,6 +35,7 @@ export function FlashcardsPage() {
   const [todayReviewed, setTodayReviewed] = useState(0);
   const [dailyCardsGoal, setDailyCardsGoal] = useState(25);
   const [justHitGoal, setJustHitGoal] = useState(false);
+  const [promotedLesson, setPromotedLesson] = useState<{ slug: string; title: string } | null>(null);
   const [idx, setIdx] = useState(0);
   const [flipped, setFlipped] = useState(false);
   const [showHint, setShowHint] = useState(false);
@@ -50,20 +52,20 @@ export function FlashcardsPage() {
     try {
       const domArg = domainId > 0 ? domainId : undefined;
       if (mode === 'srs') {
-        const res = await api.dueFlashcards(domArg, 25, true);
+        const res = await api.dueFlashcards(domArg, 25, true, lessonSlug);
         setCards(res.items);
         setCounts({ dueTotal: res.dueTotal, newTotal: res.newTotal });
         setTodayReviewed(res.todayReviewed);
         setDailyCardsGoal(res.dailyCardsGoal);
       } else {
-        const res = await api.cramFlashcards(domArg, 30);
+        const res = await api.cramFlashcards(domArg, 30, lessonSlug);
         setCards(res.items);
       }
       shownAtRef.current = Date.now();
     } finally {
       setLoading(false);
     }
-  }, [domainId, mode]);
+  }, [domainId, lessonSlug, mode]);
 
   useEffect(() => {
     void loadDeck();
@@ -82,6 +84,9 @@ export function FlashcardsPage() {
         setDailyCardsGoal(outcome.dailyCardsGoal);
         if (prevToday < outcome.dailyCardsGoal && outcome.todayReviewed >= outcome.dailyCardsGoal) {
           setJustHitGoal(true);
+        }
+        if (outcome.lessonPromoted) {
+          setPromotedLesson(outcome.lessonPromoted);
         }
       }
       setReviewedCount((c) => c + 1);
@@ -118,7 +123,46 @@ export function FlashcardsPage() {
         <div>
           <div className="flex flex-wrap items-center gap-2.5">
             <h1 className="text-2xl font-bold tracking-tight">Flashcards Studio</h1>
-            {mode === 'srs' && (
+            {lessonSlug && (
+        <div className="rounded-xl border border-indigo-500/30 bg-indigo-500/10 px-3.5 py-2 flex items-center justify-between gap-2 text-xs text-indigo-700 dark:text-indigo-300">
+          <span>
+            Practicing lesson flashcards:{' '}
+            <strong className="font-mono">{cards[0]?.lessonTitle ?? lessonSlug}</strong>
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              const next = new URLSearchParams(searchParams);
+              next.delete('lesson');
+              setSearchParams(next);
+            }}
+            className="inline-flex items-center gap-1 font-semibold hover:underline shrink-0"
+          >
+            <X className="w-3.5 h-3.5" />
+            <span>Clear filter</span>
+          </button>
+        </div>
+      )}
+
+      {promotedLesson && (
+        <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-2.5 flex items-center justify-between gap-3 text-xs text-emerald-700 dark:text-emerald-300">
+          <div className="flex items-center gap-2 font-medium">
+            <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-500" />
+            <span>
+              Lesson Mastered ★: <strong>{promotedLesson.title}</strong> — ≥80% of its flashcards are now retained!
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setPromotedLesson(null)}
+            className="text-emerald-600 dark:text-emerald-300 font-semibold shrink-0 hover:underline"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {mode === 'srs' && (
               <span
                 className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold ${
                   dailyGoalMet
@@ -180,6 +224,45 @@ export function FlashcardsPage() {
           </div>
         </div>
       </div>
+
+      {lessonSlug && (
+        <div className="rounded-xl border border-indigo-500/30 bg-indigo-500/10 px-3.5 py-2 flex items-center justify-between gap-2 text-xs text-indigo-700 dark:text-indigo-300">
+          <span>
+            Practicing lesson flashcards:{' '}
+            <strong className="font-mono">{cards[0]?.lessonTitle ?? lessonSlug}</strong>
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              const next = new URLSearchParams(searchParams);
+              next.delete('lesson');
+              setSearchParams(next);
+            }}
+            className="inline-flex items-center gap-1 font-semibold hover:underline shrink-0"
+          >
+            <X className="w-3.5 h-3.5" />
+            <span>Clear filter</span>
+          </button>
+        </div>
+      )}
+
+      {promotedLesson && (
+        <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-2.5 flex items-center justify-between gap-3 text-xs text-emerald-700 dark:text-emerald-300">
+          <div className="flex items-center gap-2 font-medium">
+            <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-500" />
+            <span>
+              Lesson Mastered ★: <strong>{promotedLesson.title}</strong> — ≥80% of its flashcards are now retained!
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setPromotedLesson(null)}
+            className="text-emerald-600 dark:text-emerald-300 font-semibold shrink-0 hover:underline"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
 
       {mode === 'srs' && (
         <div className="space-y-2">

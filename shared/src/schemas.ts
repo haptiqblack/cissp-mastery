@@ -124,7 +124,7 @@ export const StudyProfileUpdateSchema = z.object({
 });
 
 export const LessonProgressUpdateSchema = z.object({
-  status: z.enum(['not_started', 'in_progress', 'mastered']).optional(),
+  status: z.enum(['not_started', 'in_progress', 'reviewed', 'mastered']).optional(),
   notesMarkdown: z.string().max(20000).optional(),
   bookmarked: z.boolean().optional(),
 });

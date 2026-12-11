@@ -1,34 +1,39 @@
 import {
   AlertOctagon,
   ArrowLeft,
+  ArrowRight,
   Bookmark,
   CheckCircle2,
+  Layers,
   Lightbulb,
   MessageSquarePlus,
   Sparkles,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import remarkGfm from 'remark-gfm';
 import { TutorDrawer } from '../components/TutorDrawer';
 import { useAppContext } from '../context/AuthContext';
 import { useFeedback } from '../context/FeedbackContext';
-import { api, type LessonDetail } from '../lib/api';
+import { api, type LessonDetail, type LessonStatus } from '../lib/api';
 
 export function LessonReaderPage() {
   const { slug } = useParams<{ slug: string }>();
+  const navigate = useNavigate();
   const { tutor } = useAppContext();
   const { openFeedback } = useFeedback();
   const [lesson, setLesson] = useState<LessonDetail | null>(null);
   const [notes, setNotes] = useState('');
   const [savingNotes, setSavingNotes] = useState(false);
+  const [updatingStatus, setUpdatingStatus] = useState(false);
   const [selectedAnswers, setSelectedAnswers] = useState<Record<number, string>>({});
   const [tutorOpen, setTutorOpen] = useState(false);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     if (!slug) return;
+    window.scrollTo({ top: 0, behavior: 'smooth' });
     setLoading(true);
     setSelectedAnswers({});
     api
@@ -43,11 +48,35 @@ export function LessonReaderPage() {
       .finally(() => setLoading(false));
   }, [slug]);
 
-  const toggleMastered = async () => {
+  const setLessonStatus = async (next: LessonStatus) => {
+    if (!lesson || updatingStatus) return;
+    setUpdatingStatus(true);
+    try {
+      const res = await api.updateLessonProgress(lesson.slug, { status: next });
+      setLesson((prev) =>
+        prev
+          ? {
+              ...prev,
+              status: res.status,
+              completedAt: res.completedAt,
+              flashcardProgress: res.flashcardProgress ?? prev.flashcardProgress,
+            }
+          : prev,
+      );
+      return res;
+    } finally {
+      setUpdatingStatus(false);
+    }
+  };
+
+  const handleMarkReviewedAndNext = async () => {
     if (!lesson) return;
-    const next = lesson.status === 'mastered' ? 'in_progress' : 'mastered';
-    const res = await api.updateLessonProgress(lesson.slug, { status: next });
-    setLesson({ ...lesson, status: res.status as LessonDetail['status'] });
+    if (lesson.status === 'not_started' || lesson.status === 'in_progress') {
+      await setLessonStatus('reviewed');
+    }
+    if (lesson.nextLesson) {
+      navigate(`/learn/${lesson.nextLesson.slug}`);
+    }
   };
 
   const toggleBookmark = async () => {
@@ -123,17 +152,42 @@ export function LessonReaderPage() {
           >
             <Bookmark className={`w-4 h-4 ${lesson.bookmarked ? 'fill-amber-500' : ''}`} />
           </button>
-          <button
-            onClick={() => void toggleMastered()}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-semibold transition ${
-              lesson.status === 'mastered'
-                ? 'bg-emerald-600 text-white'
-                : 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 hover:opacity-90'
-            }`}
-          >
-            <CheckCircle2 className="w-4 h-4" />
-            <span>{lesson.status === 'mastered' ? 'Mastered' : 'Mark Mastered'}</span>
-          </button>
+          {lesson.status === 'mastered' ? (
+            <button
+              onClick={() => void setLessonStatus('reviewed')}
+              disabled={updatingStatus}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-semibold transition hover:opacity-90"
+              title="Auto-promoted via flashcards (click to revert to Reviewed)"
+            >
+              <CheckCircle2 className="w-4 h-4" />
+              <span>Mastered ★</span>
+            </button>
+          ) : lesson.status === 'reviewed' ? (
+            <div className="flex items-center gap-1.5">
+              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-sky-600/15 text-sky-600 dark:text-sky-300 border border-sky-500/30 text-xs font-semibold">
+                <CheckCircle2 className="w-4 h-4" />
+                <span>Reviewed ✓</span>
+              </span>
+              <button
+                type="button"
+                onClick={() => void setLessonStatus('mastered')}
+                disabled={updatingStatus}
+                className="px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-[11px] font-semibold text-slate-500 hover:text-emerald-500 hover:border-emerald-500/40 transition"
+                title="Manually override to Mastered"
+              >
+                Override: Mastered
+              </button>
+            </div>
+          ) : (
+            <button
+              onClick={() => void setLessonStatus('reviewed')}
+              disabled={updatingStatus}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 hover:opacity-90 text-xs font-semibold transition"
+            >
+              <CheckCircle2 className="w-4 h-4" />
+              <span>Mark Reviewed</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -148,6 +202,49 @@ export function LessonReaderPage() {
         </div>
         <h1 className="text-2xl font-bold tracking-tight">{lesson.title}</h1>
         <p className="text-sm text-slate-600 dark:text-slate-300 mt-2">{lesson.summary}</p>
+
+        {/* Flashcard Mastery Progress Strip */}
+        {lesson.flashcardProgress && lesson.flashcardProgress.total > 0 && (
+          <div className="mt-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex-1 space-y-1.5 min-w-0">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="font-semibold text-slate-700 dark:text-slate-200">
+                  Flashcard Mastery: {lesson.flashcardProgress.retained} / {lesson.flashcardProgress.total} retained ({lesson.flashcardProgress.pct}%)
+                </span>
+                <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                  {lesson.status === 'mastered'
+                    ? 'Mastered threshold met'
+                    : 'Reach 80% after reviewing to auto-master'}
+                </span>
+              </div>
+              <div className="w-full h-2 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden flex">
+                <div
+                  className="h-full bg-emerald-500 transition-all"
+                  style={{
+                    width: `${Math.round(
+                      (lesson.flashcardProgress.retained / lesson.flashcardProgress.total) * 100,
+                    )}%`,
+                  }}
+                />
+                <div
+                  className="h-full bg-indigo-500/70 transition-all"
+                  style={{
+                    width: `${Math.round(
+                      (lesson.flashcardProgress.learning / lesson.flashcardProgress.total) * 100,
+                    )}%`,
+                  }}
+                />
+              </div>
+            </div>
+            <Link
+              to={`/flashcards?lesson=${lesson.slug}`}
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shrink-0 transition"
+            >
+              <Layers className="w-3.5 h-3.5" />
+              <span>Practice Lesson Cards</span>
+            </Link>
+          </div>
+        )}
 
         {/* Think Like a Manager Callout */}
         <div className="mt-5 rounded-xl border border-amber-500/30 bg-amber-500/10 p-4">
@@ -294,6 +391,79 @@ export function LessonReaderPage() {
           placeholder="Jot down mnemonics, weak spots, or work examples for this lesson..."
           className="w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-3 text-sm outline-none focus:border-indigo-500"
         />
+      </div>
+
+      {/* Bottom Lesson Completion & Navigation Bar */}
+      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          {lesson.prevLesson ? (
+            <Link
+              to={`/learn/${lesson.prevLesson.slug}`}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:border-indigo-400 transition"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span className="truncate max-w-[180px]">{lesson.prevLesson.title}</span>
+            </Link>
+          ) : (
+            <Link
+              to={`/learn?domain=${lesson.domainId}`}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-600 dark:text-slate-300"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>Curriculum</span>
+            </Link>
+          )}
+          {lesson.flashcardProgress?.total > 0 && (
+            <Link
+              to={`/flashcards?lesson=${lesson.slug}`}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-300 text-xs font-semibold hover:bg-indigo-500/20 transition"
+            >
+              <Layers className="w-3.5 h-3.5" />
+              <span>Practice Cards ({lesson.flashcardProgress.retained}/{lesson.flashcardProgress.total})</span>
+            </Link>
+          )}
+        </div>
+
+        <div className="flex items-center justify-end gap-2">
+          {lesson.nextLesson ? (
+            <button
+              type="button"
+              onClick={() => void handleMarkReviewedAndNext()}
+              disabled={updatingStatus}
+              className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs sm:text-sm font-semibold transition disabled:opacity-50"
+            >
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+              <span>
+                {lesson.status === 'reviewed' || lesson.status === 'mastered'
+                  ? `Next: ${lesson.nextLesson.title}`
+                  : 'Mark Reviewed & Next Lesson'}
+              </span>
+              <ArrowRight className="w-4 h-4 shrink-0" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() =>
+                void setLessonStatus(
+                  lesson.status === 'not_started' || lesson.status === 'in_progress'
+                    ? 'reviewed'
+                    : lesson.status,
+                )
+              }
+              disabled={updatingStatus || lesson.status === 'reviewed' || lesson.status === 'mastered'}
+              className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-semibold transition disabled:opacity-60"
+            >
+              <CheckCircle2 className="w-4 h-4" />
+              <span>
+                {lesson.status === 'mastered'
+                  ? 'Mastered ★'
+                  : lesson.status === 'reviewed'
+                    ? 'Reviewed ✓'
+                    : 'Mark Final Lesson Reviewed'}
+              </span>
+            </button>
+          )}
+        </div>
       </div>
 
       <TutorDrawer

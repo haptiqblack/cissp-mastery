@@ -177,13 +177,13 @@ export function DashboardPage() {
         </div>
 
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
-          <div className="text-xs text-slate-500 dark:text-slate-400">Concepts Mastered</div>
+          <div className="text-xs text-slate-500 dark:text-slate-400">Concepts Reviewed</div>
           <div className="text-2xl font-bold mt-1">
-            {mission.queueCounts.lessonsCompletedTotal}
+            {mission.queueCounts.lessonsReviewedTotal}
             <span className="text-sm font-normal text-slate-400"> / {mission.queueCounts.lessonsTotal}</span>
           </div>
           <div className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-            Rec: {mission.pacing.recommendedDailyLessons}/day
+            {mission.queueCounts.lessonsCompletedTotal} mastered • Rec: {mission.pacing.recommendedDailyLessons}/day
           </div>
         </div>
 

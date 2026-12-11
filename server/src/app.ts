@@ -43,7 +43,10 @@ import {
 } from './engine/cat.js';
 import {
   enqueueMissedQuestion,
+  evaluateLessonAutoMastery,
+  getAllLessonFlashcardProgress,
   getDueFlashcards,
+  getLessonFlashcardProgress,
   getPreviewIntervals,
   recordFsrsReview,
 } from './engine/fsrs.js';
@@ -256,6 +259,8 @@ export function createApp(opts: AppOptions): Hono {
       last_viewed_at: string | null;
     }>;
 
+    const progressByLesson = getAllLessonFlashcardProgress(db);
+
     return c.json(
       rows.map((r) => ({
         id: r.id,
@@ -270,6 +275,13 @@ export function createApp(opts: AppOptions): Hono {
         bookmarked: r.bookmarked === 1,
         completedAt: r.completed_at,
         lastViewedAt: r.last_viewed_at,
+        flashcardProgress: progressByLesson.get(r.id) ?? {
+          total: 0,
+          reviewed: 0,
+          learning: 0,
+          retained: 0,
+          pct: 0,
+        },
       })),
     );
   });
@@ -319,6 +331,14 @@ export function createApp(opts: AppOptions): Hono {
       difficulty_irt: number;
     }>;
 
+    const orderedLessons = db
+      .prepare('SELECT slug, title, domain_id FROM lessons ORDER BY domain_id ASC, order_index ASC')
+      .all() as Array<{ slug: string; title: string; domain_id: number }>;
+    const curIdx = orderedLessons.findIndex((l) => l.slug === slug);
+    const prevRow = curIdx > 0 ? orderedLessons[curIdx - 1] : null;
+    const nextRow = curIdx >= 0 && curIdx < orderedLessons.length - 1 ? orderedLessons[curIdx + 1] : null;
+    const flashcardProgress = getLessonFlashcardProgress(db, Number(row.id));
+
     return c.json({
       id: row.id,
       slug: row.slug,
@@ -339,6 +359,13 @@ export function createApp(opts: AppOptions): Hono {
       notesMarkdown: row.notes_markdown,
       bookmarked: row.bookmarked === 1,
       completedAt: row.completed_at,
+      flashcardProgress,
+      prevLesson: prevRow
+        ? { slug: prevRow.slug, title: prevRow.title, domainId: prevRow.domain_id }
+        : null,
+      nextLesson: nextRow
+        ? { slug: nextRow.slug, title: nextRow.title, domainId: nextRow.domain_id }
+        : null,
       flashcards: flashcards.map((f) => ({
         id: f.id,
         slug: f.slug,
@@ -382,9 +409,9 @@ export function createApp(opts: AppOptions): Hono {
     const nextNotes = parsed.data.notesMarkdown ?? existing?.notes_markdown ?? '';
     const nextBookmarked =
       parsed.data.bookmarked !== undefined ? (parsed.data.bookmarked ? 1 : 0) : existing?.bookmarked ?? 0;
-    const newlyMastered = nextStatus === 'mastered' && existing?.status !== 'mastered';
-    const completedAt =
-      nextStatus === 'mastered' ? existing?.completed_at ?? nowIso : existing?.completed_at ?? null;
+    const isCompletedStage = nextStatus === 'reviewed' || nextStatus === 'mastered';
+    const newlyCompleted = isCompletedStage && !existing?.completed_at;
+    const completedAt = isCompletedStage ? existing?.completed_at ?? nowIso : existing?.completed_at ?? null;
 
     db.prepare(`
       INSERT INTO lesson_progress (lesson_id, status, notes_markdown, bookmarked, completed_at, last_viewed_at)
@@ -397,7 +424,7 @@ export function createApp(opts: AppOptions): Hono {
         last_viewed_at = excluded.last_viewed_at
     `).run(lesson.id, nextStatus, nextNotes, nextBookmarked, completedAt, nowIso);
 
-    if (newlyMastered) {
+    if (newlyCompleted) {
       db.prepare(`
         INSERT INTO daily_activity (date, minutes_studied, lessons_completed)
         VALUES (?, ?, 1)
@@ -407,28 +434,51 @@ export function createApp(opts: AppOptions): Hono {
       `).run(today, lesson.estimated_minutes);
     }
 
+    let finalStatus = nextStatus;
+    let autoPromoted = false;
+    if (nextStatus === 'reviewed') {
+      const promoted = evaluateLessonAutoMastery(db, lesson.id);
+      if (promoted) {
+        finalStatus = 'mastered';
+        autoPromoted = true;
+      }
+    }
+
     return c.json({
       ok: true,
-      status: nextStatus,
+      status: finalStatus,
+      autoPromoted,
       notesMarkdown: nextNotes,
       bookmarked: nextBookmarked === 1,
       completedAt,
+      flashcardProgress: getLessonFlashcardProgress(db, lesson.id),
     });
   });
 
   // Flashcards & FSRS
   app.get('/api/flashcards/due', (c) => {
     const domainId = c.req.query('domain') ? Number(c.req.query('domain')) : undefined;
+    const lessonSlug = c.req.query('lesson')?.trim() || undefined;
     const limit = c.req.query('limit') ? Math.min(100, Number(c.req.query('limit'))) : 25;
     const includeNew = c.req.query('includeNew') !== 'false';
-    return c.json(getDueFlashcards(db, { domainId, limit, includeNew }));
+    return c.json(getDueFlashcards(db, { domainId, lessonSlug, limit, includeNew }));
   });
 
   app.get('/api/flashcards/cram', (c) => {
     const domainId = c.req.query('domain') ? Number(c.req.query('domain')) : undefined;
+    const lessonSlug = c.req.query('lesson')?.trim() || undefined;
     const limit = c.req.query('limit') ? Math.min(100, Number(c.req.query('limit'))) : 30;
-    const whereClause = domainId ? 'WHERE f.domain_id = ?' : '';
-    const args = domainId ? [domainId] : [];
+    const clauses: string[] = [];
+    const args: Array<string | number> = [];
+    if (domainId) {
+      clauses.push('f.domain_id = ?');
+      args.push(domainId);
+    }
+    if (lessonSlug) {
+      clauses.push('l.slug = ?');
+      args.push(lessonSlug);
+    }
+    const whereClause = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
     const rows = db
       .prepare(
         `SELECT f.id, f.slug, f.domain_id, f.subdomain_code, l.slug AS lesson_slug, l.title AS lesson_title,

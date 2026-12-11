@@ -22,6 +22,7 @@ export interface DailyMissionSummary {
     dueFlashcards: number;
     newFlashcards: number;
     dueRemediationQuestions: number;
+    lessonsReviewedTotal: number;
     lessonsCompletedTotal: number;
     lessonsTotal: number;
   };
@@ -143,6 +144,11 @@ export function getDailyMission(db: DatabaseSync, now = new Date()): DailyMissio
   ).cnt;
 
   const lessonsTotal = (db.prepare('SELECT COUNT(*) AS cnt FROM lessons').get() as { cnt: number }).cnt;
+  const lessonsReviewedTotal = (
+    db
+      .prepare("SELECT COUNT(*) AS cnt FROM lesson_progress WHERE status IN ('reviewed', 'mastered')")
+      .get() as { cnt: number }
+  ).cnt;
   const lessonsCompletedTotal = (
     db.prepare("SELECT COUNT(*) AS cnt FROM lesson_progress WHERE status = 'mastered'").get() as {
       cnt: number;
@@ -155,7 +161,7 @@ export function getDailyMission(db: DatabaseSync, now = new Date()): DailyMissio
               COALESCE(lp.status, 'not_started') AS status
        FROM lessons l
        LEFT JOIN lesson_progress lp ON lp.lesson_id = l.id
-       WHERE COALESCE(lp.status, 'not_started') != 'mastered'
+       WHERE COALESCE(lp.status, 'not_started') IN ('not_started', 'in_progress')
        ORDER BY CASE WHEN lp.status = 'in_progress' THEN 0 ELSE 1 END,
                 l.domain_id ASC, l.order_index ASC
        LIMIT 1`,
@@ -203,7 +209,7 @@ export function getDailyMission(db: DatabaseSync, now = new Date()): DailyMissio
   const isWeeklyExamDueToday = now.getUTCDay() === weeklyExamDay && recentWeekly === 0;
 
   // Pacing calculation: finish lessons 14 days prior to exam
-  const remainingLessons = Math.max(0, lessonsTotal - lessonsCompletedTotal);
+  const remainingLessons = Math.max(0, lessonsTotal - lessonsReviewedTotal);
   let recommendedDailyLessons = remainingLessons > 0 ? 1 : 0;
   let onTrackStatus: 'ahead' | 'on_track' | 'behind' | 'unscheduled' = 'unscheduled';
 
@@ -215,8 +221,8 @@ export function getDailyMission(db: DatabaseSync, now = new Date()): DailyMissio
       daysUntilExam <= 14
         ? lessonsTotal
         : Math.max(0, Math.round(lessonsTotal * (1 - studyDaysLeft / Math.max(studyDaysLeft, 60))));
-    if (lessonsCompletedTotal > expectedDone + 2) onTrackStatus = 'ahead';
-    else if (lessonsCompletedTotal + 2 >= expectedDone) onTrackStatus = 'on_track';
+    if (lessonsReviewedTotal > expectedDone + 2) onTrackStatus = 'ahead';
+    else if (lessonsReviewedTotal + 2 >= expectedDone) onTrackStatus = 'on_track';
     else onTrackStatus = 'behind';
   }
 
@@ -248,6 +254,7 @@ export function getDailyMission(db: DatabaseSync, now = new Date()): DailyMissio
       dueFlashcards: dueCards,
       newFlashcards: newCards,
       dueRemediationQuestions: dueRemediation,
+      lessonsReviewedTotal,
       lessonsCompletedTotal,
       lessonsTotal,
     },

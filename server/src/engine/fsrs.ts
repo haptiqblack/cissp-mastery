@@ -91,6 +91,123 @@ export function getPreviewIntervals(
   };
 }
 
+export interface LessonFlashcardProgress {
+  total: number;
+  reviewed: number;
+  learning: number;
+  retained: number;
+  pct: number;
+}
+
+function buildLessonProgress(
+  total: number,
+  fsrsRows: FsrsRow[],
+  now: Date,
+): LessonFlashcardProgress {
+  let reviewed = 0;
+  let learning = 0;
+  let retained = 0;
+  for (const row of fsrsRows) {
+    if (row.reps >= 1) reviewed += 1;
+    if (row.state === State.Review && getCardRetrievability(row, now) >= 0.85) {
+      retained += 1;
+    } else if (row.state === State.Learning && row.stability >= 2.0) {
+      learning += 1;
+    }
+  }
+  return {
+    total,
+    reviewed,
+    learning,
+    retained,
+    pct: total > 0 ? Math.round((retained / total) * 100) : 0,
+  };
+}
+
+export function getLessonFlashcardProgress(
+  db: DatabaseSync,
+  lessonId: number,
+  now = new Date(),
+): LessonFlashcardProgress {
+  const total = (
+    db.prepare('SELECT COUNT(*) AS cnt FROM flashcards WHERE lesson_id = ?').get(lessonId) as {
+      cnt: number;
+    }
+  ).cnt;
+  const fsrsRows = db
+    .prepare(
+      `SELECT s.*
+       FROM fsrs_states s
+       JOIN flashcards f ON f.id = s.entity_id
+       WHERE s.entity_type = 'flashcard' AND f.lesson_id = ?`,
+    )
+    .all(lessonId) as unknown as FsrsRow[];
+  return buildLessonProgress(total, fsrsRows, now);
+}
+
+export function getAllLessonFlashcardProgress(
+  db: DatabaseSync,
+  now = new Date(),
+): Map<number, LessonFlashcardProgress> {
+  const totals = db
+    .prepare('SELECT lesson_id, COUNT(*) AS cnt FROM flashcards GROUP BY lesson_id')
+    .all() as Array<{ lesson_id: number; cnt: number }>;
+  const stateRows = db
+    .prepare(
+      `SELECT f.lesson_id, s.*
+       FROM fsrs_states s
+       JOIN flashcards f ON f.id = s.entity_id
+       WHERE s.entity_type = 'flashcard'`,
+    )
+    .all() as unknown as Array<FsrsRow & { lesson_id: number }>;
+
+  const rowsByLesson = new Map<number, FsrsRow[]>();
+  for (const r of stateRows) {
+    const arr = rowsByLesson.get(r.lesson_id);
+    if (arr) arr.push(r);
+    else rowsByLesson.set(r.lesson_id, [r]);
+  }
+
+  const out = new Map<number, LessonFlashcardProgress>();
+  for (const t of totals) {
+    out.set(t.lesson_id, buildLessonProgress(t.cnt, rowsByLesson.get(t.lesson_id) ?? [], now));
+  }
+  return out;
+}
+
+export function evaluateLessonAutoMastery(
+  db: DatabaseSync,
+  lessonId: number,
+  now = new Date(),
+): { slug: string; title: string } | null {
+  const lp = db
+    .prepare(
+      `SELECT lp.status, l.slug, l.title
+       FROM lesson_progress lp
+       JOIN lessons l ON l.id = lp.lesson_id
+       WHERE lp.lesson_id = ?`,
+    )
+    .get(lessonId) as { status: string; slug: string; title: string } | undefined;
+
+  if (!lp || lp.status !== 'reviewed') return null;
+
+  const progress = getLessonFlashcardProgress(db, lessonId, now);
+  if (progress.total <= 0 || progress.retained / progress.total < 0.8) {
+    return null;
+  }
+
+  const nowIso = now.toISOString();
+  db.prepare(
+    `UPDATE lesson_progress
+     SET status = 'mastered',
+         completed_at = COALESCE(completed_at, ?),
+         last_viewed_at = ?
+     WHERE lesson_id = ?`,
+  ).run(nowIso, nowIso, lessonId);
+
+  return { slug: lp.slug, title: lp.title };
+}
+
 export function recordFsrsReview(
   db: DatabaseSync,
   entityType: FsrsEntityType,
@@ -106,6 +223,7 @@ export function recordFsrsReview(
   lapses: number;
   todayReviewed: number;
   dailyCardsGoal: number;
+  lessonPromoted: { slug: string; title: string } | null;
 } {
   const row = db
     .prepare('SELECT * FROM fsrs_states WHERE entity_type = ? AND entity_id = ?')
@@ -176,6 +294,16 @@ export function recordFsrsReview(
     throw err;
   }
 
+  let lessonPromoted: { slug: string; title: string } | null = null;
+  if (entityType === 'flashcard') {
+    const fcRow = db.prepare('SELECT lesson_id FROM flashcards WHERE id = ?').get(entityId) as
+      | { lesson_id: number }
+      | undefined;
+    if (fcRow) {
+      lessonPromoted = evaluateLessonAutoMastery(db, fcRow.lesson_id, now);
+    }
+  }
+
   const progress = getDailyCardProgress(db, today);
   return {
     nextDue: dueIso,
@@ -185,6 +313,7 @@ export function recordFsrsReview(
     lapses: updated.lapses,
     todayReviewed: progress.todayReviewed,
     dailyCardsGoal: progress.dailyCardsGoal,
+    lessonPromoted,
   };
 }
 
@@ -227,7 +356,7 @@ export interface FlashcardStudyItem {
 
 export function getDueFlashcards(
   db: DatabaseSync,
-  opts: { domainId?: number; limit?: number; includeNew?: boolean; now?: Date },
+  opts: { domainId?: number; lessonSlug?: string; limit?: number; includeNew?: boolean; now?: Date },
 ): {
   items: FlashcardStudyItem[];
   dueTotal: number;
@@ -239,26 +368,37 @@ export function getDueFlashcards(
   const nowIso = now.toISOString();
   const limit = opts.limit ?? 25;
   const includeNew = opts.includeNew ?? true;
-  const domainClause = opts.domainId ? 'AND f.domain_id = ?' : '';
-  const domainArgs = opts.domainId ? [opts.domainId] : [];
+  const filterClauses: string[] = [];
+  const filterArgs: Array<string | number> = [];
+  if (opts.domainId) {
+    filterClauses.push('f.domain_id = ?');
+    filterArgs.push(opts.domainId);
+  }
+  if (opts.lessonSlug) {
+    filterClauses.push('l.slug = ?');
+    filterArgs.push(opts.lessonSlug);
+  }
+  const extraClause = filterClauses.length > 0 ? `AND ${filterClauses.join(' AND ')}` : '';
 
   const dueCountRow = db
     .prepare(
       `SELECT COUNT(*) AS cnt
        FROM fsrs_states s
        JOIN flashcards f ON f.id = s.entity_id
-       WHERE s.entity_type = 'flashcard' AND s.due <= ? ${domainClause}`,
+       JOIN lessons l ON l.id = f.lesson_id
+       WHERE s.entity_type = 'flashcard' AND s.due <= ? ${extraClause}`,
     )
-    .get(nowIso, ...domainArgs) as { cnt: number };
+    .get(nowIso, ...filterArgs) as { cnt: number };
 
   const newCountRow = db
     .prepare(
       `SELECT COUNT(*) AS cnt
        FROM flashcards f
+       JOIN lessons l ON l.id = f.lesson_id
        LEFT JOIN fsrs_states s ON s.entity_type = 'flashcard' AND s.entity_id = f.id
-       WHERE s.entity_id IS NULL ${domainClause}`,
+       WHERE s.entity_id IS NULL ${extraClause}`,
     )
-    .get(...domainArgs) as { cnt: number };
+    .get(...filterArgs) as { cnt: number };
 
   const dueRows = db
     .prepare(
@@ -268,11 +408,11 @@ export function getDueFlashcards(
        FROM fsrs_states s
        JOIN flashcards f ON f.id = s.entity_id
        JOIN lessons l ON l.id = f.lesson_id
-       WHERE s.entity_type = 'flashcard' AND s.due <= ? ${domainClause}
+       WHERE s.entity_type = 'flashcard' AND s.due <= ? ${extraClause}
        ORDER BY s.due ASC
        LIMIT ?`,
     )
-    .all(nowIso, ...domainArgs, limit) as Array<{
+    .all(nowIso, ...filterArgs, limit) as Array<{
     id: number;
     slug: string;
     domain_id: number;
@@ -296,16 +436,16 @@ export function getDueFlashcards(
           .prepare(
             `SELECT f.id, f.slug, f.domain_id, f.subdomain_code, l.slug AS lesson_slug, l.title AS lesson_title,
                     f.card_type, f.front, f.back, f.mnemonic_hint,
-                    CASE WHEN lp.status IN ('in_progress', 'mastered') THEN 0 ELSE 1 END AS priority_bucket
+                    CASE WHEN lp.status IN ('in_progress', 'reviewed', 'mastered') THEN 0 ELSE 1 END AS priority_bucket
              FROM flashcards f
              JOIN lessons l ON l.id = f.lesson_id
              LEFT JOIN lesson_progress lp ON lp.lesson_id = l.id
              LEFT JOIN fsrs_states s ON s.entity_type = 'flashcard' AND s.entity_id = f.id
-             WHERE s.entity_id IS NULL ${domainClause}
+             WHERE s.entity_id IS NULL ${extraClause}
              ORDER BY priority_bucket ASC, l.domain_id ASC, l.order_index ASC, f.id ASC
              LIMIT ?`,
           )
-          .all(...domainArgs, remaining) as Array<{
+          .all(...filterArgs, remaining) as Array<{
           id: number;
           slug: string;
           domain_id: number;

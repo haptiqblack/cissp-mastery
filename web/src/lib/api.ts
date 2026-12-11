@@ -77,6 +77,7 @@ export interface DailyMissionResponse {
     dueFlashcards: number;
     newFlashcards: number;
     dueRemediationQuestions: number;
+    lessonsReviewedTotal: number;
     lessonsCompletedTotal: number;
     lessonsTotal: number;
   };
@@ -124,6 +125,7 @@ export interface DomainMastery {
   weightPct: number;
   color: string;
   lessonsTotal: number;
+  lessonsReviewed: number;
   lessonsMastered: number;
   flashcardsTotal: number;
   flashcardsReviewed: number;
@@ -132,6 +134,22 @@ export interface DomainMastery {
   questionsCorrect: number;
   examAccuracyPct: number;
   masteryScore: number;
+}
+
+export type LessonStatus = 'not_started' | 'in_progress' | 'reviewed' | 'mastered';
+
+export interface LessonFlashcardProgress {
+  total: number;
+  reviewed: number;
+  learning: number;
+  retained: number;
+  pct: number;
+}
+
+export interface LessonNavRef {
+  slug: string;
+  title: string;
+  domainId: number;
 }
 
 export interface LessonSummary {
@@ -143,10 +161,11 @@ export interface LessonSummary {
   title: string;
   summary: string;
   estimatedMinutes: number;
-  status: 'not_started' | 'in_progress' | 'mastered';
+  status: LessonStatus;
   bookmarked: boolean;
   completedAt: string | null;
   lastViewedAt: string | null;
+  flashcardProgress: LessonFlashcardProgress;
 }
 
 export interface LessonDetail extends LessonSummary {
@@ -158,6 +177,8 @@ export interface LessonDetail extends LessonSummary {
   keyTakeaways: string[];
   sourceChapters: number[];
   notesMarkdown: string;
+  prevLesson: LessonNavRef | null;
+  nextLesson: LessonNavRef | null;
   flashcards: Array<{
     id: number;
     slug: string;
@@ -400,16 +421,22 @@ export const api = {
   lessonDetail: (slug: string) => request<LessonDetail>(`/api/lessons/${slug}`),
   updateLessonProgress: (
     slug: string,
-    payload: { status?: 'not_started' | 'in_progress' | 'mastered'; notesMarkdown?: string; bookmarked?: boolean },
+    payload: { status?: LessonStatus; notesMarkdown?: string; bookmarked?: boolean },
   ) =>
-    request<{ ok: boolean; status: string; notesMarkdown: string; bookmarked: boolean; completedAt: string | null }>(
-      `/api/lessons/${slug}/progress`,
-      { method: 'PATCH', body: JSON.stringify(payload) },
-    ),
+    request<{
+      ok: boolean;
+      status: LessonStatus;
+      autoPromoted?: boolean;
+      notesMarkdown: string;
+      bookmarked: boolean;
+      completedAt: string | null;
+      flashcardProgress?: LessonFlashcardProgress;
+    }>(`/api/lessons/${slug}/progress`, { method: 'PATCH', body: JSON.stringify(payload) }),
 
-  dueFlashcards: (domainId?: number, limit = 25, includeNew = true) => {
+  dueFlashcards: (domainId?: number, limit = 25, includeNew = true, lessonSlug?: string) => {
     const qs = new URLSearchParams({ limit: String(limit), includeNew: String(includeNew) });
     if (domainId) qs.set('domain', String(domainId));
+    if (lessonSlug) qs.set('lesson', lessonSlug);
     return request<{
       items: FlashcardItem[];
       dueTotal: number;
@@ -418,9 +445,10 @@ export const api = {
       dailyCardsGoal: number;
     }>(`/api/flashcards/due?${qs.toString()}`);
   },
-  cramFlashcards: (domainId?: number, limit = 30) => {
+  cramFlashcards: (domainId?: number, limit = 30, lessonSlug?: string) => {
     const qs = new URLSearchParams({ limit: String(limit) });
     if (domainId) qs.set('domain', String(domainId));
+    if (lessonSlug) qs.set('lesson', lessonSlug);
     return request<{ items: FlashcardItem[] }>(`/api/flashcards/cram?${qs.toString()}`);
   },
   reviewFlashcard: (id: number, rating: 1 | 2 | 3 | 4, responseMs = 0) =>
@@ -431,6 +459,7 @@ export const api = {
       reps: number;
       todayReviewed: number;
       dailyCardsGoal: number;
+      lessonPromoted?: { slug: string; title: string } | null;
     }>(
       `/api/flashcards/${id}/review`,
       { method: 'POST', body: JSON.stringify({ rating, responseMs, entityType: 'flashcard' }) },

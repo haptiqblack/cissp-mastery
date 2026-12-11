@@ -10,6 +10,7 @@ export interface DomainMasteryDTO {
   weightPct: number;
   color: string;
   lessonsTotal: number;
+  lessonsReviewed: number;
   lessonsMastered: number;
   flashcardsTotal: number;
   flashcardsReviewed: number;
@@ -81,12 +82,13 @@ export function getMasteryAnalytics(db: DatabaseSync, now = new Date()): Mastery
     const lessonCounts = db
       .prepare(
         `SELECT COUNT(*) AS total,
+                SUM(CASE WHEN lp.status = 'reviewed' THEN 1 ELSE 0 END) AS reviewed,
                 SUM(CASE WHEN lp.status = 'mastered' THEN 1 ELSE 0 END) AS mastered
          FROM lessons l
          LEFT JOIN lesson_progress lp ON lp.lesson_id = l.id
          WHERE l.domain_id = ?`,
       )
-      .get(d.id) as { total: number; mastered: number | null };
+      .get(d.id) as { total: number; reviewed: number | null; mastered: number | null };
 
     const fcTotal = (
       db.prepare('SELECT COUNT(*) AS cnt FROM flashcards WHERE domain_id = ?').get(d.id) as { cnt: number }
@@ -120,8 +122,10 @@ export function getMasteryAnalytics(db: DatabaseSync, now = new Date()): Mastery
       .get(d.id) as { answered: number; correct: number | null };
 
     const lessonsTotal = lessonCounts.total;
+    const lessonsReviewed = lessonCounts.reviewed ?? 0;
     const lessonsMastered = lessonCounts.mastered ?? 0;
-    const lessonPct = lessonsTotal > 0 ? (lessonsMastered / lessonsTotal) * 100 : 0;
+    const lessonPct =
+      lessonsTotal > 0 ? ((lessonsMastered + 0.5 * lessonsReviewed) / lessonsTotal) * 100 : 0;
     const avgRetrievabilityPct = Math.round(avgRet * 100);
     const questionsAnswered = qStats.answered;
     const questionsCorrect = qStats.correct ?? 0;
@@ -144,6 +148,7 @@ export function getMasteryAnalytics(db: DatabaseSync, now = new Date()): Mastery
       weightPct: d.weightPct,
       color: d.color,
       lessonsTotal,
+      lessonsReviewed,
       lessonsMastered,
       flashcardsTotal: fcTotal,
       flashcardsReviewed: fsrsRows.length,

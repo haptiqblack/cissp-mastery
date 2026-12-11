@@ -128,11 +128,19 @@ function LayoutShell() {
       </aside>
 
       {/* Mobile Top Header */}
-      <header className="md:hidden sticky top-0 z-30 flex items-center justify-between px-4 py-3 border-b border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur-sm">
-        <div className="flex items-center gap-2">
+      <header
+        className="md:hidden sticky top-0 z-30 flex items-center gap-3 pb-2.5 border-b border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur-sm"
+        style={{
+          paddingTop: 'max(0.625rem, env(safe-area-inset-top))',
+          paddingLeft: 'max(1rem, env(safe-area-inset-left))',
+          paddingRight: 'max(1rem, env(safe-area-inset-right))',
+        }}
+      >
+        <div className="flex items-center gap-2 shrink-0">
           <BrandLogo className="w-7 h-7 shrink-0" />
           <span className="font-bold text-sm">CISSP Mastery</span>
         </div>
+        <div className="h-4 w-px bg-slate-200 dark:bg-slate-800 shrink-0" />
         <div className="flex items-center gap-1">
           <button
             onClick={() => openFeedback()}
@@ -160,14 +168,21 @@ function LayoutShell() {
       </header>
 
       {/* Main Content */}
-      <main className="flex-1 md:pl-64 pb-20 md:pb-8">
+      <main className="flex-1 md:pl-64 pb-[calc(5rem+env(safe-area-inset-bottom))] md:pb-8">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 py-5 sm:py-7">
           <Outlet />
         </div>
       </main>
 
       {/* Mobile Bottom Nav */}
-      <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 border-t border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur-sm grid grid-cols-6">
+      <nav
+        className="md:hidden fixed bottom-0 inset-x-0 z-30 border-t border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur-sm grid grid-cols-6"
+        style={{
+          paddingBottom: 'env(safe-area-inset-bottom)',
+          paddingLeft: 'env(safe-area-inset-left)',
+          paddingRight: 'env(safe-area-inset-right)',
+        }}
+      >
         {NAV_ITEMS.map(({ to, label, icon: Icon, end }) => (
           <NavLink
             key={to}

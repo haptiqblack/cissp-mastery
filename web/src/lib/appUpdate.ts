@@ -69,7 +69,7 @@ export async function checkForAppUpdate(): Promise<AppUpdateState> {
       currentState = {
         ...currentState,
         serverBuildId,
-        updateAvailable: currentState.updateAvailable || updateAvailable,
+        updateAvailable,
         lastCheckedAt: new Date().toISOString(),
       };
     }
@@ -86,6 +86,16 @@ export async function checkForAppUpdate(): Promise<AppUpdateState> {
 export function initAppUpdateChecker(): void {
   if (initialized) return;
   initialized = true;
+
+  try {
+    const url = new URL(window.location.href);
+    if (url.searchParams.has('_upd')) {
+      url.searchParams.delete('_upd');
+      window.history.replaceState(null, '', url.pathname + url.search + url.hash);
+    }
+  } catch {
+    // ignore
+  }
 
   const maybeCheck = () => {
     if (Date.now() - lastCheckMs >= 30_000) {
@@ -108,9 +118,11 @@ export function initAppUpdateChecker(): void {
   }, 15 * 60 * 1000);
 
   if ('serviceWorker' in navigator) {
+    const hadController = Boolean(navigator.serviceWorker.controller);
     navigator.serviceWorker.addEventListener('controllerchange', () => {
-      currentState = { ...currentState, updateAvailable: true };
-      notify();
+      if (hadController) {
+        void checkForAppUpdate();
+      }
     });
   }
 }
@@ -139,5 +151,11 @@ export async function applyAppUpdate(): Promise<void> {
     // Ignore service worker failures on HTTP origins
   }
 
-  window.location.reload();
+  try {
+    const url = new URL(window.location.href);
+    url.searchParams.set('_upd', String(Date.now()));
+    window.location.replace(url.toString());
+  } catch {
+    window.location.reload();
+  }
 }

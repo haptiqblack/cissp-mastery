@@ -13,6 +13,7 @@ import { useEffect, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import remarkGfm from 'remark-gfm';
+import { QuestionStem } from '../components/QuestionStem';
 import { TutorDrawer } from '../components/TutorDrawer';
 import { useAppContext } from '../context/AuthContext';
 import { useFeedback } from '../context/FeedbackContext';
@@ -22,7 +23,7 @@ export function LessonReaderPage() {
   const { slug } = useParams<{ slug: string }>();
   const navigate = useNavigate();
   const { tutor } = useAppContext();
-  const { openFeedback } = useFeedback();
+  const { openFeedback, setActiveContext } = useFeedback();
   const [lesson, setLesson] = useState<LessonDetail | null>(null);
   const [notes, setNotes] = useState('');
   const [savingNotes, setSavingNotes] = useState(false);
@@ -47,6 +48,19 @@ export function LessonReaderPage() {
       })
       .finally(() => setLoading(false));
   }, [slug]);
+
+  useEffect(() => {
+    if (lesson) {
+      setActiveContext({
+        entityType: 'lesson',
+        entitySlug: lesson.slug,
+        entityLabel: lesson.title,
+      });
+    } else {
+      setActiveContext(null);
+    }
+    return () => setActiveContext(null);
+  }, [lesson, setActiveContext]);
 
   const setLessonStatus = async (next: LessonStatus) => {
     if (!lesson || updatingStatus) return;
@@ -318,9 +332,9 @@ export function LessonReaderPage() {
                 className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 space-y-3"
               >
                 <div className="flex items-start justify-between gap-2">
-                  <div className="text-sm font-medium">
-                    <span className="text-indigo-500 font-bold mr-1.5">Q{idx + 1}.</span>
-                    {q.stem}
+                  <div className="text-sm font-medium min-w-0 flex-1 flex items-start gap-1.5">
+                    <span className="text-indigo-500 font-bold shrink-0">Q{idx + 1}.</span>
+                    <QuestionStem stem={q.stem} className="min-w-0 flex-1" />
                   </div>
                   <button
                     type="button"

@@ -197,6 +197,26 @@ export function importContentPack(
       );
     }
 
+    // Prune retired/removed questions (only when not referenced by historical exam_answers)
+    const incomingQuestionSlugs = new Set(pack.questions.map((q) => q.slug));
+    const existingQuestions = db.prepare('SELECT id, slug FROM questions').all() as Array<{
+      id: number;
+      slug: string;
+    }>;
+    const isQuestionReferenced = db.prepare(
+      'SELECT 1 FROM exam_answers WHERE question_id = ? LIMIT 1',
+    );
+    const deleteQuestionFsrs = db.prepare(
+      "DELETE FROM fsrs_states WHERE entity_type = 'question' AND entity_id = ?",
+    );
+    const deleteQuestion = db.prepare('DELETE FROM questions WHERE id = ?');
+    for (const row of existingQuestions) {
+      if (!incomingQuestionSlugs.has(row.slug) && !isQuestionReferenced.get(row.id)) {
+        deleteQuestionFsrs.run(row.id);
+        deleteQuestion.run(row.id);
+      }
+    }
+
     // Rebuild FTS5 index cleanly from authoritative tables
     db.exec('DELETE FROM content_fts');
 

@@ -10,7 +10,10 @@ import {
   XCircle,
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import ReactMarkdown from 'react-markdown';
 import { Link, useParams } from 'react-router-dom';
+import remarkGfm from 'remark-gfm';
+import { QuestionStem } from '../components/QuestionStem';
 import { TutorDrawer } from '../components/TutorDrawer';
 import { useAppContext } from '../context/AuthContext';
 import { useFeedback } from '../context/FeedbackContext';
@@ -28,7 +31,7 @@ function formatClock(totalSec: number): string {
 export function ExamRunnerPage() {
   const { id } = useParams<{ id: string }>();
   const { tutor } = useAppContext();
-  const { openFeedback } = useFeedback();
+  const { openFeedback, setActiveContext } = useFeedback();
   const [session, setSession] = useState<ExamSessionDetail | null>(null);
   const [currentQ, setCurrentQ] = useState<ExamQuestion | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
@@ -69,6 +72,19 @@ export function ExamRunnerPage() {
     }, 1000);
     return () => clearInterval(timer);
   }, [session?.status]);
+
+  useEffect(() => {
+    if (session?.status === 'in_progress' && currentQ) {
+      setActiveContext({
+        entityType: 'question',
+        entitySlug: currentQ.slug,
+        entityLabel: `D${currentQ.domainId} ${currentQ.subdomainCode} (${currentQ.source})`,
+      });
+    } else {
+      setActiveContext(null);
+    }
+    return () => setActiveContext(null);
+  }, [session?.status, currentQ, setActiveContext]);
 
   const toggleChoice = (letter: string) => {
     if (instantFeedback || !currentQ) return;
@@ -288,7 +304,7 @@ export function ExamRunnerPage() {
                 </div>
               </div>
 
-              <div className="text-sm font-medium">{a.stem}</div>
+              <QuestionStem stem={a.stem} className="text-sm font-medium" />
 
               <div className="grid gap-1.5 text-xs">
                 {Object.entries(a.options).map(([letter, txt]) => {
@@ -298,17 +314,21 @@ export function ExamRunnerPage() {
                   if (isRight) cls = 'border-emerald-500 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 font-medium';
                   else if (isPicked) cls = 'border-rose-500 bg-rose-500/10 text-rose-700 dark:text-rose-300';
                   return (
-                    <div key={letter} className={`px-3 py-2 rounded-lg border ${cls}`}>
-                      <span className="font-bold mr-1.5">{letter}.</span>
-                      {txt}
+                    <div key={letter} className={`px-3 py-2 rounded-lg border flex items-start gap-1.5 ${cls}`}>
+                      <span className="font-bold shrink-0">{letter}.</span>
+                      <div className="inline-prose min-w-0">
+                        <ReactMarkdown remarkPlugins={[remarkGfm]}>{txt}</ReactMarkdown>
+                      </div>
                     </div>
                   );
                 })}
               </div>
 
-              <div className="rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 p-3 text-xs leading-relaxed text-slate-700 dark:text-slate-300">
-                <span className="font-bold text-indigo-600 dark:text-indigo-400 mr-1">Rationale:</span>
-                {a.explanation}
+              <div className="rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 p-3 text-xs leading-relaxed text-slate-700 dark:text-slate-300 space-y-1">
+                <div className="font-bold text-indigo-600 dark:text-indigo-400">Rationale</div>
+                <div className="exam-prose">
+                  <ReactMarkdown remarkPlugins={[remarkGfm]}>{a.explanation}</ReactMarkdown>
+                </div>
               </div>
             </div>
           ))}
@@ -410,9 +430,10 @@ export function ExamRunnerPage() {
           </div>
         </div>
 
-        <div className="text-base sm:text-lg font-medium leading-relaxed text-slate-900 dark:text-white">
-          {currentQ.stem}
-        </div>
+        <QuestionStem
+          stem={currentQ.stem}
+          className="text-base sm:text-lg font-medium text-slate-900 dark:text-white"
+        />
 
         <div className="space-y-2.5">
           {Object.entries(currentQ.options).map(([letter, text]) => {
@@ -433,11 +454,15 @@ export function ExamRunnerPage() {
               <div
                 key={letter}
                 onClick={() => toggleChoice(letter)}
-                className={`flex items-center justify-between gap-3 min-h-[52px] p-3.5 rounded-xl border cursor-pointer transition ${cardCls}`}
+                className={`flex items-start justify-between gap-3 min-h-[52px] p-3.5 rounded-xl border cursor-pointer transition ${cardCls}`}
               >
-                <div className={`text-sm flex-1 ${isElim ? 'line-through opacity-45' : ''}`}>
-                  <span className="font-bold mr-2.5 text-indigo-600 dark:text-indigo-400">{letter}.</span>
-                  <span>{text}</span>
+                <div className={`text-sm flex-1 flex items-start gap-2.5 min-w-0 ${isElim ? 'line-through opacity-45' : ''}`}>
+                  <span className="font-bold text-indigo-600 dark:text-indigo-400 shrink-0 leading-relaxed">
+                    {letter}.
+                  </span>
+                  <div className="inline-prose min-w-0 flex-1">
+                    <ReactMarkdown remarkPlugins={[remarkGfm]}>{text}</ReactMarkdown>
+                  </div>
                 </div>
                 {!instantFeedback && (
                   <button
@@ -492,9 +517,9 @@ export function ExamRunnerPage() {
                 </button>
               )}
             </div>
-            <p className="text-xs sm:text-sm leading-relaxed text-slate-700 dark:text-slate-200">
-              {instantFeedback.explanation}
-            </p>
+            <div className="exam-prose text-xs sm:text-sm text-slate-700 dark:text-slate-200">
+              <ReactMarkdown remarkPlugins={[remarkGfm]}>{instantFeedback.explanation}</ReactMarkdown>
+            </div>
           </div>
         )}
 

@@ -39,10 +39,13 @@ OSG_CHAPTER_DOMAINS: dict[int, dict[str, Any]] = {
 }
 
 FIGURE_RX = re.compile(
-    r"\b(figure\s+\d+|following\s+(figure|diagram|image|table|chart|exhibit)|shown\s+(below|above|here)|"
-    r"refer\s+to\s+the\s+(following|diagram|figure|exhibit|table)|in\s+the\s+diagram)\b",
+    r"\b(figure\s+\d+|following\s+(?:[\w\s-]{0,30})?(figure|diagram|image|table|chart|exhibit)|"
+    r"scenario\s+and\s+(?:diagram|figure|table|exhibit)|shown\s+(below|above|here)|"
+    r"refer\s+to\s+the\s+(following\s+)?(diagram|figure|exhibit|table)|in\s+the\s+diagram)\b",
     re.IGNORECASE,
 )
+
+SCENARIO_START_RX = re.compile(r"^\s*For questions?\s+(\d+)\s*[–\-]\s*(\d+),?\s*(.*)$", re.IGNORECASE)
 
 
 def find_pdf(pattern: str) -> Path:
@@ -96,6 +99,8 @@ def parse_mc_questions(text: str, allow_newline_after_num: bool = False) -> list
     questions: list[dict[str, Any]] = []
     current_q: dict[str, Any] | None = None
     current_opt: str | None = None
+    pending_scenario: dict[str, Any] | None = None
+    scenario_map: dict[int, tuple[str, bool]] = {}
     last_num = 0
 
     def flush_q() -> None:
@@ -122,6 +127,16 @@ def parse_mc_questions(text: str, allow_newline_after_num: bool = False) -> list
         if not stripped:
             continue
 
+        sm = SCENARIO_START_RX.match(line)
+        if sm:
+            flush_q()
+            pending_scenario = {
+                "start": int(sm.group(1)),
+                "end": int(sm.group(2)),
+                "lines": [stripped],
+            }
+            continue
+
         qm = q_start_rx.match(line)
         if qm:
             num = int(qm.group(1))
@@ -136,6 +151,19 @@ def parse_mc_questions(text: str, allow_newline_after_num: bool = False) -> list
                 or (num == last_num + 1)
             )
             if is_plausible:
+                if pending_scenario is not None:
+                    raw_scen = re.sub(r"\s+", " ", " ".join(pending_scenario["lines"])).strip()
+                    m_body = re.search(
+                        r"following\s+scenario(?:\s+and\s+(?:diagram|figure|table|exhibit))?[:.]?\s*(.+)$",
+                        raw_scen,
+                        re.IGNORECASE,
+                    )
+                    scen_body = m_body.group(1).strip() if m_body else ""
+                    scen_has_fig = bool(FIGURE_RX.search(raw_scen))
+                    for qn in range(pending_scenario["start"], pending_scenario["end"] + 1):
+                        scenario_map[qn] = (scen_body, scen_has_fig)
+                    pending_scenario = None
+
                 flush_q()
                 last_num = num
                 current_q = {
@@ -144,6 +172,10 @@ def parse_mc_questions(text: str, allow_newline_after_num: bool = False) -> list
                     "opt_lines": {},
                 }
                 continue
+
+        if current_q is None and pending_scenario is not None:
+            pending_scenario["lines"].append(stripped)
+            continue
 
         if current_q is not None:
             om = opt_start_rx.match(line)
@@ -164,6 +196,15 @@ def parse_mc_questions(text: str, allow_newline_after_num: bool = False) -> list
                 current_q["stem_lines"].append(stripped)
 
     flush_q()
+    if scenario_map:
+        for q in questions:
+            entry = scenario_map.get(q["question_num"])
+            if entry:
+                scen_body, scen_has_fig = entry
+                if scen_body:
+                    q["stem"] = f"**Scenario:** {scen_body}\n\n{q['stem']}"
+                if scen_has_fig:
+                    q["has_figure_ref"] = True
     return questions
 
 

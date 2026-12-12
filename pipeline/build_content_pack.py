@@ -371,18 +371,36 @@ def _bold_leading_subject(sentence: str) -> str:
     """Bold leading 'Label:' / 'Term =' or the leading defined subject in a bullet sentence."""
     m_colon = re.match(r"^([A-Za-z0-9][A-Za-z0-9 /&(),\-]{1,42}):\s+(.+)$", sentence)
     if m_colon:
-        return f"**{m_colon.group(1)}:** {m_colon.group(2)}"
+        return f"**{m_colon.group(1).strip()}:** {m_colon.group(2)}"
     m_eq = re.match(r"^([A-Za-z0-9][A-Za-z0-9 /&(),\-]{1,36})\s*=\s*(.+)$", sentence)
     if m_eq:
-        return f"**{m_eq.group(1)}** = {m_eq.group(2)}"
+        return f"**{m_eq.group(1).strip()}** = {m_eq.group(2)}"
     m_subj = re.match(
         r"^((?:The\s+)?[A-Z][A-Za-z0-9 /&(),\-]{2,48}?)\s+"
         r"(is|are|protects?|prohibits?|prevents?|requires?|enforces?|provides?|limits?|states|means|refers to|ensures?|covers?)\b(.*)$",
         sentence,
     )
     if m_subj and len(m_subj.group(1).split()) <= 6:
-        return f"**{m_subj.group(1)}** {m_subj.group(2)}{m_subj.group(3)}"
+        return f"**{m_subj.group(1).strip()}** {m_subj.group(2)}{m_subj.group(3)}"
     return sentence
+
+
+def format_question_stem(stem: str) -> str:
+    """Preserve any **Scenario:** prefix and format inline numbered steps cleanly."""
+    scenario_prefix = ""
+    prompt = stem
+    if stem.startswith("**Scenario:** ") and "\n\n" in stem:
+        scenario_prefix, prompt = stem.split("\n\n", 1)
+        scenario_prefix += "\n\n"
+
+    # Format inline numbered lists when at least 1., 2., 3. appear sequentially after punctuation
+    m_list = re.search(r"^(.*?[.?:])\s+(1\.\s+.+\s+2\.\s+.+\s+3\.\s+.+)$", prompt)
+    if m_list:
+        intro = m_list.group(1).strip()
+        list_body = re.sub(r"\s+(?=\d{1,2}\.\s+)", "\n", m_list.group(2).strip())
+        prompt = f"{intro}\n\n{list_body}"
+
+    return f"{scenario_prefix}{prompt}"
 
 
 def format_card_back_markdown(back: str, card_type: str) -> str:
@@ -651,7 +669,7 @@ def main() -> None:
             "domain_id": dom_id,
             "subdomain_code": les["subdomain_code"],
             "lesson_slug": les["slug"],
-            "stem": q["stem"],
+            "stem": format_question_stem(q["stem"]),
             "options": q["options"],
             "correct_option": corr,
             "is_multi_select": "," in corr,
@@ -667,7 +685,7 @@ def main() -> None:
         export_lessons.append(clean_l)
 
     pack = {
-        "version": "1.1.1",
+        "version": "1.2.0",
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "metadata": {
             "sources": ["OSG_10ED", "OPT_4ED", "COMPANION_2024"],

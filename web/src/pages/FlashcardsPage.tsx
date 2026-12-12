@@ -23,7 +23,7 @@ const DOMAIN_OPTIONS = [
 export function FlashcardsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const { tutor } = useAppContext();
-  const { isOpen: feedbackOpen, openFeedback } = useFeedback();
+  const { isOpen: feedbackOpen, openFeedback, setActiveContext } = useFeedback();
   const lessonSlug = searchParams.get('lesson')?.trim() || undefined;
   const [domainId, setDomainId] = useState<number>(() => {
     const p = Number(searchParams.get('domain'));
@@ -72,6 +72,19 @@ export function FlashcardsPage() {
   }, [loadDeck]);
 
   const current = cards[idx] ?? null;
+
+  useEffect(() => {
+    if (current) {
+      setActiveContext({
+        entityType: 'flashcard',
+        entitySlug: current.slug,
+        entityLabel: `D${current.domainId} ${current.subdomainCode} (${current.cardType})`,
+      });
+    } else {
+      setActiveContext(null);
+    }
+    return () => setActiveContext(null);
+  }, [current, setActiveContext]);
 
   const rateCard = useCallback(
     async (rating: 1 | 2 | 3 | 4) => {

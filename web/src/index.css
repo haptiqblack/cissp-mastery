@@ -139,3 +139,24 @@ mark {
 .inline-prose code {
   @apply px-1.5 py-0.5 rounded bg-slate-200/70 dark:bg-slate-800 text-indigo-700 dark:text-indigo-300 text-[12px] font-mono;
 }
+
+/* Exam question stems, scenarios, and rationales */
+.exam-prose p {
+  @apply my-2 first:mt-0 last:mb-0 leading-relaxed;
+}
+
+.exam-prose ol {
+  @apply list-decimal pl-5 my-2.5 space-y-1.5 leading-relaxed;
+}
+
+.exam-prose ul {
+  @apply list-disc pl-5 my-2.5 space-y-1.5 leading-relaxed;
+}
+
+.exam-prose strong {
+  @apply font-semibold text-slate-900 dark:text-white;
+}
+
+.exam-prose code {
+  @apply px-1.5 py-0.5 rounded bg-slate-200/70 dark:bg-slate-800 text-indigo-700 dark:text-indigo-300 text-[12px] font-mono;
+}

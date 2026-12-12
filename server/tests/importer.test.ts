@@ -20,12 +20,14 @@ describe('ContentPack importer & idempotency', () => {
 
     const db = openDatabase(dbPath);
     try {
+      const rawPack = JSON.parse(fs.readFileSync(PACK_PATH, 'utf8'));
       const seedRes = autoSeedIfAvailable(db, seedDir);
       expect(seedRes).not.toBeNull();
       expect(seedRes!.skipped).toBe(false);
       expect(seedRes!.lessons).toBe(56);
       expect(seedRes!.flashcards).toBe(532);
-      expect(seedRes!.questions).toBe(2717);
+      expect(seedRes!.questions).toBeGreaterThan(2600);
+      expect(seedRes!.questions).toBe(rawPack.questions.length);
 
       // Second autoSeed should skip via matching SHA-256
       const cachedRes = autoSeedIfAvailable(db, seedDir);
@@ -62,18 +64,34 @@ describe('ContentPack importer & idempotency', () => {
       const retiredReview = recordFsrsReview(db, 'flashcard', retiredCardId, 3, 1000);
       expect(retiredReview.reps).toBe(1);
 
-      // Force full re-import of modified content-pack (simulating content update)
-      const rawPack = JSON.parse(fs.readFileSync(PACK_PATH, 'utf8'));
-      rawPack.version = '1.1.0-test';
-      const reimportRes = importContentPack(db, rawPack);
-      expect(reimportRes.version).toBe('1.1.0-test');
+      // Insert a synthetic retired question + FSRS state to verify re-import pruning
+      const retiredQInsert = db
+        .prepare(
+          `INSERT INTO questions (slug, source, section, domain_id, subdomain_code, lesson_id, stem, options_json, correct_option, is_multi_select, explanation, difficulty_irt, mindset_tag)
+           VALUES ('q-retired-stub', 'OPT_4ED', 'Chapter 1', 1, '1.1', ?, 'Retired Q?', '{"A":"1","B":"2","C":"3","D":"4"}', 'A', 0, 'Retired explanation.', 0.0, 'governance')`,
+        )
+        .run(lesson.id);
+      const retiredQuestionId = Number(retiredQInsert.lastInsertRowid);
+      const retiredQReview = recordFsrsReview(db, 'question', retiredQuestionId, 1, 1000);
+      expect(retiredQReview.reps).toBe(1);
 
-      // Retired stub card & its FSRS state must be pruned
+      // Force full re-import of modified content-pack (simulating content update)
+      rawPack.version = '1.2.0-test';
+      const reimportRes = importContentPack(db, rawPack);
+      expect(reimportRes.version).toBe('1.2.0-test');
+
+      // Retired stub card & retired unreferenced question (+ FSRS states) must be pruned
       expect(db.prepare('SELECT id FROM flashcards WHERE id = ?').get(retiredCardId)).toBeUndefined();
       expect(
         db
           .prepare("SELECT * FROM fsrs_states WHERE entity_type = 'flashcard' AND entity_id = ?")
           .get(retiredCardId),
+      ).toBeUndefined();
+      expect(db.prepare('SELECT id FROM questions WHERE id = ?').get(retiredQuestionId)).toBeUndefined();
+      expect(
+        db
+          .prepare("SELECT * FROM fsrs_states WHERE entity_type = 'question' AND entity_id = ?")
+          .get(retiredQuestionId),
       ).toBeUndefined();
 
       // Assert user progress & FSRS state survived intact with identical primary keys

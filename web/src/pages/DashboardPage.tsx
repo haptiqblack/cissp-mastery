@@ -30,11 +30,11 @@ export function DashboardPage() {
       .finally(() => setLoading(false));
   }, []);
 
-  const launchDailyDrill = async () => {
+  const launchDailyDrill = async (questionCount: number) => {
     setStartingQuiz(true);
     try {
       const mode = (mission?.queueCounts.dueRemediationQuestions ?? 0) > 0 ? 'weak_spots' : 'quick';
-      const started = await api.startExam({ mode, questionCount: 15 });
+      const started = await api.startExam({ mode, questionCount });
       navigate(`/exams/${started.sessionId}`);
     } finally {
       setStartingQuiz(false);
@@ -63,6 +63,24 @@ export function DashboardPage() {
   const cardsGoalMet = cardsReviewedToday >= dailyCardsGoal;
   const cardsGoalPct = Math.min(100, Math.round((cardsReviewedToday / Math.max(1, dailyCardsGoal)) * 100));
   const cardsRemainingToday = Math.max(0, dailyCardsGoal - cardsReviewedToday);
+
+  const dailyLessonsGoal = Math.max(1, mission.pacing.recommendedDailyLessons);
+  const lessonsDoneToday = mission.todayProgress.lessonsCompleted;
+  const allLessonsFinished = mission.nextLesson === null;
+  const lessonsGoalMet = allLessonsFinished || lessonsDoneToday >= dailyLessonsGoal;
+  const lessonsGoalPct = allLessonsFinished
+    ? 100
+    : Math.min(100, Math.round((lessonsDoneToday / dailyLessonsGoal) * 100));
+
+  const dailyQuestionsGoal = Math.max(1, mission.pacing.recommendedDailyQuestions);
+  const questionsDoneToday = mission.todayProgress.questionsAnswered;
+  const questionsGoalMet = questionsDoneToday >= dailyQuestionsGoal;
+  const questionsGoalPct = Math.min(100, Math.round((questionsDoneToday / dailyQuestionsGoal) * 100));
+  const questionsRemainingToday = Math.max(0, dailyQuestionsGoal - questionsDoneToday);
+  const drillLaunchCount = questionsGoalMet ? dailyQuestionsGoal : Math.max(5, questionsRemainingToday);
+
+  const dailyTasksCompleted = [cardsGoalMet, lessonsGoalMet, questionsGoalMet].filter(Boolean).length;
+  const allDailyTasksMet = dailyTasksCompleted === 3;
 
   return (
     <div className="space-y-6">
@@ -202,9 +220,25 @@ export function DashboardPage() {
 
       {/* 3-Step Daily Study Loop */}
       <div>
-        <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-3">
-          Your 3-Step Daily Loop
-        </h2>
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            Your 3-Step Daily Loop
+          </h2>
+          <span
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold ${
+              allDailyTasksMet
+                ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30'
+                : 'bg-slate-200/70 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+            }`}
+          >
+            {allDailyTasksMet && <CheckCircle2 className="w-3.5 h-3.5" />}
+            <span>
+              {allDailyTasksMet
+                ? 'All 3 Daily Tasks Complete'
+                : `${dailyTasksCompleted} / 3 Daily Tasks Complete`}
+            </span>
+          </span>
+        </div>
         <div className="grid md:grid-cols-3 gap-4">
           {/* Step 1: SRS Flashcards */}
           <div
@@ -259,13 +293,32 @@ export function DashboardPage() {
           </div>
 
           {/* Step 2: Next Paced Lesson */}
-          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 flex flex-col justify-between">
+          <div
+            className={`rounded-2xl border p-5 flex flex-col justify-between transition ${
+              lessonsGoalMet
+                ? 'border-emerald-500/40 bg-emerald-500/5 dark:bg-emerald-950/20'
+                : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900'
+            }`}
+          >
             <div>
               <div className="flex items-center justify-between mb-3">
-                <span className="text-xs font-bold uppercase text-indigo-600 dark:text-indigo-400">
+                <span
+                  className={`text-xs font-bold uppercase ${
+                    lessonsGoalMet
+                      ? 'text-emerald-600 dark:text-emerald-400'
+                      : 'text-indigo-600 dark:text-indigo-400'
+                  }`}
+                >
                   2. Concept Lesson
                 </span>
-                <BookOpen className="w-4 h-4 text-indigo-500" />
+                {lessonsGoalMet ? (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 text-[11px] font-bold">
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    <span>Done for Today</span>
+                  </span>
+                ) : (
+                  <BookOpen className="w-4 h-4 text-indigo-500" />
+                )}
               </div>
               {mission.nextLesson ? (
                 <>
@@ -278,42 +331,113 @@ export function DashboardPage() {
                   </p>
                 </>
               ) : (
-                <div className="text-base font-bold">All 56 lessons mastered!</div>
+                <div className="text-base font-bold">All 56 lessons reviewed!</div>
               )}
+              <div className="mt-3">
+                <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
+                  <span>
+                    {allLessonsFinished
+                      ? 'Curriculum complete'
+                      : `${lessonsDoneToday} / ${dailyLessonsGoal} reviewed today`}
+                  </span>
+                  <span>{lessonsGoalPct}%</span>
+                </div>
+                <div className="w-full h-1.5 rounded-full bg-slate-100 dark:bg-slate-800 mt-1 overflow-hidden">
+                  <div
+                    className={`h-full rounded-full transition-all ${
+                      lessonsGoalMet ? 'bg-emerald-500' : 'bg-indigo-500'
+                    }`}
+                    style={{ width: `${lessonsGoalPct}%` }}
+                  />
+                </div>
+              </div>
             </div>
             <Link
               to={mission.nextLesson ? `/learn/${mission.nextLesson.slug}` : '/learn'}
-              className="mt-4 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold transition"
+              className={`mt-4 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs font-semibold transition ${
+                lessonsGoalMet
+                  ? 'border border-emerald-500/40 bg-emerald-600/15 hover:bg-emerald-600/25 text-emerald-700 dark:text-emerald-300'
+                  : 'bg-indigo-600 hover:bg-indigo-500 text-white'
+              }`}
             >
-              <span>{mission.nextLesson ? 'Open Lesson' : 'Browse Curriculum'}</span>
+              <span>
+                {!mission.nextLesson
+                  ? 'Browse Curriculum'
+                  : lessonsGoalMet
+                    ? 'Study Bonus Lesson'
+                    : 'Open Lesson'}
+              </span>
               <ArrowRight className="w-3.5 h-3.5" />
             </Link>
           </div>
 
           {/* Step 3: Scenario Drill */}
-          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 flex flex-col justify-between">
+          <div
+            className={`rounded-2xl border p-5 flex flex-col justify-between transition ${
+              questionsGoalMet
+                ? 'border-emerald-500/40 bg-emerald-500/5 dark:bg-emerald-950/20'
+                : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900'
+            }`}
+          >
             <div>
               <div className="flex items-center justify-between mb-3">
-                <span className="text-xs font-bold uppercase text-amber-600 dark:text-amber-400">
+                <span
+                  className={`text-xs font-bold uppercase ${
+                    questionsGoalMet
+                      ? 'text-emerald-600 dark:text-emerald-400'
+                      : 'text-amber-600 dark:text-amber-400'
+                  }`}
+                >
                   3. Scenario Drill
                 </span>
-                <ClipboardCheck className="w-4 h-4 text-amber-500" />
+                {questionsGoalMet ? (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 text-[11px] font-bold">
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    <span>Done for Today</span>
+                  </span>
+                ) : (
+                  <ClipboardCheck className="w-4 h-4 text-amber-500" />
+                )}
               </div>
               <div className="text-lg font-bold">
-                {mission.queueCounts.dueRemediationQuestions > 0
-                  ? `${mission.queueCounts.dueRemediationQuestions} Remediation Qs Due`
-                  : `${mission.pacing.recommendedDailyQuestions}-Question Daily Drill`}
+                {questionsGoalMet
+                  ? `${questionsDoneToday} / ${dailyQuestionsGoal} Answered Today`
+                  : `${questionsRemainingToday} left for today (${questionsDoneToday}/${dailyQuestionsGoal})`}
               </div>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1.5">
-                Practice manager-mindset scenario elimination and turn missed items into spaced-repetition drills.
+              <div className="w-full h-1.5 rounded-full bg-slate-100 dark:bg-slate-800 mt-2 overflow-hidden">
+                <div
+                  className={`h-full rounded-full transition-all ${
+                    questionsGoalMet ? 'bg-emerald-500' : 'bg-amber-500'
+                  }`}
+                  style={{ width: `${questionsGoalPct}%` }}
+                />
+              </div>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-2">
+                {questionsGoalMet
+                  ? mission.queueCounts.dueRemediationQuestions > 0
+                    ? `Daily goal complete! ${mission.queueCounts.dueRemediationQuestions} remediation Qs ready for bonus review.`
+                    : 'Daily goal complete! Launch an extra drill anytime to sharpen weak domains.'
+                  : mission.queueCounts.dueRemediationQuestions > 0
+                    ? `${mission.queueCounts.dueRemediationQuestions} missed question(s) queued for remediation.`
+                    : 'Practice manager-mindset elimination and turn missed items into spaced-repetition drills.'}
               </p>
             </div>
             <button
-              onClick={() => void launchDailyDrill()}
+              onClick={() => void launchDailyDrill(drillLaunchCount)}
               disabled={startingQuiz}
-              className="mt-4 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-semibold transition disabled:opacity-50"
+              className={`mt-4 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs font-semibold transition disabled:opacity-50 ${
+                questionsGoalMet
+                  ? 'border border-emerald-500/40 bg-emerald-600/15 hover:bg-emerald-600/25 text-emerald-700 dark:text-emerald-300'
+                  : 'bg-amber-600 hover:bg-amber-500 text-white'
+              }`}
             >
-              <span>{startingQuiz ? 'Starting...' : 'Start 15-Q Drill'}</span>
+              <span>
+                {startingQuiz
+                  ? 'Starting...'
+                  : questionsGoalMet
+                    ? `Start Bonus ${drillLaunchCount}-Q Drill`
+                    : `Start ${drillLaunchCount}-Q Drill`}
+              </span>
               <ArrowRight className="w-3.5 h-3.5" />
             </button>
           </div>

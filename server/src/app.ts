@@ -102,6 +102,16 @@ export function createApp(opts: AppOptions): Hono {
   const backupDir = path.join(dataDir, 'backups');
   const rateLimiter = new LoginRateLimiter();
 
+  let frontendBuildId: string | null = null;
+  if (opts.staticDir) {
+    const indexPath = path.join(opts.staticDir, 'index.html');
+    if (fs.existsSync(indexPath)) {
+      const html = fs.readFileSync(indexPath, 'utf8');
+      const metaMatch = html.match(/<meta\s+name="cissp-build-id"\s+content="([^"]+)"/i);
+      frontendBuildId = metaMatch ? metaMatch[1] : sha256Hex(html).slice(0, 12);
+    }
+  }
+
   app.use('*', securityHeadersMiddleware());
   app.use('/api/*', authMiddleware(db, authEnabled));
 
@@ -114,11 +124,13 @@ export function createApp(opts: AppOptions): Hono {
       | { value: string }
       | undefined;
 
+    c.header('Cache-Control', 'no-store, no-cache, must-revalidate');
     return c.json({
       status: 'ok',
       dbReady: true,
       contentLoaded: lessons > 0 && questions > 0,
       packVersion: meta?.value ?? null,
+      buildId: frontendBuildId,
       counts: { lessons, flashcards, questions },
     });
   });
@@ -1040,6 +1052,25 @@ export function createApp(opts: AppOptions): Hono {
 
   // Static PWA serving (when built web/dist exists)
   if (opts.staticDir && fs.existsSync(opts.staticDir)) {
+    app.use('/*', async (c, next) => {
+      if (c.req.path.startsWith('/api/')) {
+        await next();
+        return;
+      }
+      await next();
+      if (/^\/assets\//.test(c.req.path)) {
+        c.header('Cache-Control', 'public, max-age=31536000, immutable');
+      } else if (
+        c.req.path === '/' ||
+        /^\/(index\.html|sw\.js|registerSW\.js|manifest\.webmanifest|workbox-[^/]+\.js)$/i.test(
+          c.req.path,
+        )
+      ) {
+        c.header('Cache-Control', 'no-cache, no-store, must-revalidate');
+        c.header('Pragma', 'no-cache');
+        c.header('Expires', '0');
+      }
+    });
     app.use('/*', serveStatic({ root: opts.staticDir }));
     app.get('*', (c) => {
       if (c.req.path.startsWith('/api/')) {
@@ -1050,6 +1081,9 @@ export function createApp(opts: AppOptions): Hono {
       }
       const indexPath = path.join(opts.staticDir!, 'index.html');
       if (fs.existsSync(indexPath)) {
+        c.header('Cache-Control', 'no-cache, no-store, must-revalidate');
+        c.header('Pragma', 'no-cache');
+        c.header('Expires', '0');
         return c.html(fs.readFileSync(indexPath, 'utf8'));
       }
       return c.text('Frontend build missing', 404);

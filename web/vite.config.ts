@@ -3,10 +3,24 @@ import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
+const APP_BUILD_ID = new Date().toISOString().replace(/[-:T.Z]/g, '').slice(0, 14);
+
 export default defineConfig({
+  define: {
+    __APP_BUILD_ID__: JSON.stringify(APP_BUILD_ID),
+  },
   plugins: [
     react(),
     tailwindcss(),
+    {
+      name: 'inject-cissp-build-id',
+      transformIndexHtml(html) {
+        return html.replace(
+          '</head>',
+          `  <meta name="cissp-build-id" content="${APP_BUILD_ID}" />\n  </head>`,
+        );
+      },
+    },
     VitePWA({
       registerType: 'autoUpdate',
       includeAssets: [
@@ -51,6 +65,9 @@ export default defineConfig({
         ],
       },
       workbox: {
+        cleanupOutdatedCaches: true,
+        clientsClaim: true,
+        skipWaiting: true,
         navigateFallbackDenylist: [/^\/api\//],
         runtimeCaching: [
           {

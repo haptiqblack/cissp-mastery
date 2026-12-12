@@ -7,14 +7,21 @@ import {
   LogOut,
   MessageSquarePlus,
   Moon,
+  RefreshCw,
   Search,
   Settings,
   Sun,
+  X,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { NavLink, Outlet } from 'react-router-dom';
 import { useAppContext } from '../context/AuthContext';
 import { FeedbackProvider, useFeedback } from '../context/FeedbackContext';
+import {
+  applyAppUpdate,
+  getAppUpdateState,
+  subscribeAppUpdate,
+} from '../lib/appUpdate';
 import { BrandLogo } from './BrandLogo';
 import { SearchModal } from './SearchModal';
 
@@ -39,6 +46,11 @@ function LayoutShell() {
   const { auth, theme, toggleTheme, logout } = useAppContext();
   const { openFeedback } = useFeedback();
   const [searchOpen, setSearchOpen] = useState(false);
+  const [updateState, setUpdateState] = useState(getAppUpdateState);
+  const [dismissedBuildId, setDismissedBuildId] = useState<string | null>(null);
+  const [applyingUpdate, setApplyingUpdate] = useState(false);
+
+  useEffect(() => subscribeAppUpdate(setUpdateState), []);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -177,6 +189,35 @@ function LayoutShell() {
       {/* Main Content */}
       <main className="flex-1 md:pl-64 pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:pb-8 md:pt-[env(safe-area-inset-top)] md:pr-[env(safe-area-inset-right)]">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 py-5 sm:py-7">
+          {updateState.updateAvailable && dismissedBuildId !== updateState.serverBuildId && (
+            <div className="mb-5 rounded-2xl border border-emerald-500/35 bg-emerald-500/10 dark:bg-emerald-950/35 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 text-xs sm:text-sm font-medium text-emerald-800 dark:text-emerald-200">
+                <RefreshCw className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                <span>A newer version of CISSP Mastery is available.</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={applyingUpdate}
+                  onClick={() => {
+                    setApplyingUpdate(true);
+                    void applyAppUpdate();
+                  }}
+                  className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition disabled:opacity-60"
+                >
+                  {applyingUpdate ? 'Updating...' : 'Update Now'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDismissedBuildId(updateState.serverBuildId)}
+                  className="p-1.5 rounded-lg text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/15 transition"
+                  aria-label="Dismiss update banner"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          )}
           <Outlet />
         </div>
       </main>

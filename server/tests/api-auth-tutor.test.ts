@@ -135,4 +135,48 @@ describe('Auth, Rate Limiter, Tutor Key Encryption & Backups', () => {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it('serves index.html/sw.js with no-store Cache-Control, /assets with immutable, and exposes buildId', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cissp-static-'));
+    const staticDir = path.join(tmpDir, 'dist');
+    const assetsDir = path.join(staticDir, 'assets');
+    fs.mkdirSync(assetsDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(staticDir, 'index.html'),
+      '<!doctype html><html><head><meta name="cissp-build-id" content="test-build-123" /></head><body>ok</body></html>',
+    );
+    fs.writeFileSync(path.join(staticDir, 'sw.js'), 'self.__WB_MANIFEST = [];');
+    fs.writeFileSync(path.join(assetsDir, 'app-abc.js'), 'console.log(1);');
+
+    const db = openDatabase(path.join(tmpDir, 'app.db'));
+    const app = createApp({
+      db,
+      dataDir: tmpDir,
+      authEnabled: false,
+      staticDir,
+    });
+
+    try {
+      const healthRes = await app.request('/api/health');
+      expect(healthRes.status).toBe(200);
+      expect(healthRes.headers.get('cache-control')).toContain('no-store');
+      const healthJson = (await healthRes.json()) as { buildId: string | null };
+      expect(healthJson.buildId).toBe('test-build-123');
+
+      const rootRes = await app.request('/');
+      expect(rootRes.status).toBe(200);
+      expect(rootRes.headers.get('cache-control')).toContain('no-store');
+
+      const swRes = await app.request('/sw.js');
+      expect(swRes.status).toBe(200);
+      expect(swRes.headers.get('cache-control')).toContain('no-store');
+
+      const assetRes = await app.request('/assets/app-abc.js');
+      expect(assetRes.status).toBe(200);
+      expect(assetRes.headers.get('cache-control')).toContain('immutable');
+    } finally {
+      db.close();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 });

@@ -52,6 +52,7 @@ import {
 } from './engine/fsrs.js';
 import { getMasteryAnalytics, getWeeklyDigest } from './engine/mastery.js';
 import { getDailyMission } from './engine/planner.js';
+import { getLocalDateStr } from './lib/date.js';
 import {
   askGeminiTutor,
   clearSettingsTutorKey,
@@ -415,8 +416,9 @@ export function createApp(opts: AppOptions): Hono {
       | { status: string; notes_markdown: string; bookmarked: number; completed_at: string | null }
       | undefined;
 
-    const nowIso = new Date().toISOString();
-    const today = nowIso.slice(0, 10);
+    const now = new Date();
+    const nowIso = now.toISOString();
+    const today = getLocalDateStr(now);
     const nextStatus = parsed.data.status ?? existing?.status ?? 'in_progress';
     const nextNotes = parsed.data.notesMarkdown ?? existing?.notes_markdown ?? '';
     const nextBookmarked =

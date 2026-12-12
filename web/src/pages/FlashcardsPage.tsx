@@ -43,12 +43,18 @@ export function FlashcardsPage() {
   const [loading, setLoading] = useState(true);
   const [tutorOpen, setTutorOpen] = useState(false);
   const shownAtRef = useRef<number>(Date.now());
+  const localToday = () => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  };
+  const lastLocalDateRef = useRef<string>(localToday());
 
   const loadDeck = useCallback(async () => {
     setLoading(true);
     setIdx(0);
     setFlipped(false);
     setShowHint(false);
+    lastLocalDateRef.current = localToday();
     try {
       const domArg = domainId > 0 ? domainId : undefined;
       if (mode === 'srs') {
@@ -69,6 +75,22 @@ export function FlashcardsPage() {
 
   useEffect(() => {
     void loadDeck();
+  }, [loadDeck]);
+
+  useEffect(() => {
+    const maybeResetForNewDay = () => {
+      if (document.visibilityState !== 'visible') return;
+      if (localToday() !== lastLocalDateRef.current) {
+        setJustHitGoal(false);
+        void loadDeck();
+      }
+    };
+    document.addEventListener('visibilitychange', maybeResetForNewDay);
+    window.addEventListener('focus', maybeResetForNewDay);
+    return () => {
+      document.removeEventListener('visibilitychange', maybeResetForNewDay);
+      window.removeEventListener('focus', maybeResetForNewDay);
+    };
   }, [loadDeck]);
 
   const current = cards[idx] ?? null;

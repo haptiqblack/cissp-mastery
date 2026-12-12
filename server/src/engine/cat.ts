@@ -7,6 +7,7 @@ import {
   CAT_TIME_LIMIT_SEC,
   CISSP_DOMAINS,
 } from '@cissp/shared';
+import { getLocalDateStr } from '../lib/date.js';
 import { enqueueMissedQuestion } from './fsrs.js';
 
 const IRT_D = 1.7;
@@ -457,8 +458,9 @@ export function submitExamAnswer(
   const normSelected = normalizeOptionSelection(payload.selectedOption);
   const normCorrect = normalizeOptionSelection(question.correct_option);
   const isCorrect = normSelected === normCorrect;
-  const nowIso = new Date().toISOString();
-  const today = nowIso.slice(0, 10);
+  const now = new Date();
+  const nowIso = now.toISOString();
+  const today = getLocalDateStr(now);
 
   const prevAnsweredCountRow = db
     .prepare('SELECT COUNT(*) AS cnt FROM exam_answers WHERE session_id = ?')

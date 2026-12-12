@@ -1,5 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { CISSP_DOMAINS } from '@cissp/shared';
+import { getLocalDateStr, shiftDateStr } from '../lib/date.js';
 import { getCardRetrievability, type FsrsRow } from './fsrs.js';
 
 export interface DomainMasteryDTO {
@@ -193,7 +194,7 @@ export function getMasteryAnalytics(db: DatabaseSync, now = new Date()): Mastery
     accuracyPct: Math.round((r.correct / r.answered) * 100),
   }));
 
-  const cutoff = new Date(now.getTime() - 365 * 86_400_000).toISOString().slice(0, 10);
+  const cutoff = shiftDateStr(getLocalDateStr(now), -365);
   const activityHeatmap = (
     db
       .prepare(
@@ -259,10 +260,10 @@ export function getMasteryAnalytics(db: DatabaseSync, now = new Date()): Mastery
 }
 
 export function getWeeklyDigest(db: DatabaseSync, now = new Date()): WeeklyDigestDTO {
-  const today = now.toISOString().slice(0, 10);
-  const weekStart = new Date(now.getTime() - 6 * 86_400_000).toISOString().slice(0, 10);
-  const prevStart = new Date(now.getTime() - 13 * 86_400_000).toISOString().slice(0, 10);
-  const prevEnd = new Date(now.getTime() - 7 * 86_400_000).toISOString().slice(0, 10);
+  const today = getLocalDateStr(now);
+  const weekStart = shiftDateStr(today, -6);
+  const prevStart = shiftDateStr(today, -13);
+  const prevEnd = shiftDateStr(today, -7);
 
   const cur = db
     .prepare(

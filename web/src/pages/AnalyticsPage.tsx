@@ -57,8 +57,10 @@ export function AnalyticsPage() {
 
   const activityMap = new Map(overview.activityHeatmap.map((d) => [d.date, d]));
   const last84Days: Array<{ date: string; mins: number }> = [];
+  const base = new Date();
   for (let i = 83; i >= 0; i--) {
-    const d = new Date(Date.now() - i * 86_400_000).toISOString().slice(0, 10);
+    const dt = new Date(base.getFullYear(), base.getMonth(), base.getDate() - i);
+    const d = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
     last84Days.push({ date: d, mins: activityMap.get(d)?.minutesStudied ?? 0 });
   }
 

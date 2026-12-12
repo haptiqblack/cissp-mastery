@@ -1,5 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { CISSP_DOMAINS } from '@cissp/shared';
+import { getLocalDateStr, getLocalWeekday, shiftDateStr } from '../lib/date.js';
 import { getMasteryAnalytics } from './mastery.js';
 
 export interface DailyMissionSummary {
@@ -64,25 +65,25 @@ export function calculateStreakDays(db: DatabaseSync, todayStr: string): number 
   if (rows.length === 0) return 0;
   const activeDates = new Set(rows.map((r) => r.date));
 
-  let cursor = new Date(`${todayStr}T12:00:00Z`);
+  let cursor = todayStr;
   if (!activeDates.has(todayStr)) {
     // Allow streak to stay alive if yesterday was studied and today hasn't started yet
-    cursor = new Date(cursor.getTime() - 86_400_000);
-    if (!activeDates.has(cursor.toISOString().slice(0, 10))) {
+    cursor = shiftDateStr(cursor, -1);
+    if (!activeDates.has(cursor)) {
       return 0;
     }
   }
 
   let streak = 0;
-  while (activeDates.has(cursor.toISOString().slice(0, 10))) {
+  while (activeDates.has(cursor)) {
     streak += 1;
-    cursor = new Date(cursor.getTime() - 86_400_000);
+    cursor = shiftDateStr(cursor, -1);
   }
   return streak;
 }
 
 export function getDailyMission(db: DatabaseSync, now = new Date()): DailyMissionSummary {
-  const today = now.toISOString().slice(0, 10);
+  const today = getLocalDateStr(now);
   const nowIso = now.toISOString();
 
   const profile = db
@@ -206,7 +207,7 @@ export function getDailyMission(db: DatabaseSync, now = new Date()): DailyMissio
       )
       .get(sixDaysAgo) as { cnt: number }
   ).cnt;
-  const isWeeklyExamDueToday = now.getUTCDay() === weeklyExamDay && recentWeekly === 0;
+  const isWeeklyExamDueToday = getLocalWeekday(now) === weeklyExamDay && recentWeekly === 0;
 
   // Pacing calculation: finish lessons 14 days prior to exam
   const remainingLessons = Math.max(0, lessonsTotal - lessonsReviewedTotal);

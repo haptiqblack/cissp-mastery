@@ -10,9 +10,14 @@ import {
   Play,
   Target,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api, type AnalyticsOverview, type DailyMissionResponse } from '../lib/api';
+
+function localTodayStr(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+}
 
 export function DashboardPage() {
   const [mission, setMission] = useState<DailyMissionResponse | null>(null);
@@ -20,15 +25,41 @@ export function DashboardPage() {
   const [loading, setLoading] = useState(true);
   const [startingQuiz, setStartingQuiz] = useState(false);
   const navigate = useNavigate();
+  const lastFetchedAtRef = useRef<number>(0);
+  const lastLocalDateRef = useRef<string>(localTodayStr());
+
+  const refreshDashboard = useCallback(async () => {
+    try {
+      const [m, a] = await Promise.all([api.dashboard(), api.analyticsOverview()]);
+      setMission(m);
+      setAnalytics(a);
+      lastFetchedAtRef.current = Date.now();
+      lastLocalDateRef.current = localTodayStr();
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
-    Promise.all([api.dashboard(), api.analyticsOverview()])
-      .then(([m, a]) => {
-        setMission(m);
-        setAnalytics(a);
-      })
-      .finally(() => setLoading(false));
-  }, []);
+    void refreshDashboard();
+  }, [refreshDashboard]);
+
+  useEffect(() => {
+    const maybeRefresh = () => {
+      if (document.visibilityState !== 'visible') return;
+      const dateChanged = localTodayStr() !== lastLocalDateRef.current;
+      const stale = Date.now() - lastFetchedAtRef.current >= 15_000;
+      if (dateChanged || stale) {
+        void refreshDashboard();
+      }
+    };
+    document.addEventListener('visibilitychange', maybeRefresh);
+    window.addEventListener('focus', maybeRefresh);
+    return () => {
+      document.removeEventListener('visibilitychange', maybeRefresh);
+      window.removeEventListener('focus', maybeRefresh);
+    };
+  }, [refreshDashboard]);
 
   const launchDailyDrill = async (questionCount: number) => {
     setStartingQuiz(true);

@@ -1,5 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { createEmptyCard, fsrs, generatorParameters, Rating, State, type Card, type Grade } from 'ts-fsrs';
+import { getLocalDateStr } from '../lib/date.js';
 
 export type FsrsEntityType = 'flashcard' | 'question';
 
@@ -239,7 +240,7 @@ export function recordFsrsReview(
   const elapsedDays = Math.max(0, Math.floor((now.getTime() - prevReviewMs) / 86_400_000));
   const dueIso = updated.due.toISOString();
   const nowIso = now.toISOString();
-  const today = nowIso.slice(0, 10);
+  const today = getLocalDateStr(now);
 
   db.exec('BEGIN');
   try {
@@ -492,7 +493,7 @@ export function getDueFlashcards(
     })),
   ];
 
-  const progress = getDailyCardProgress(db, nowIso.slice(0, 10));
+  const progress = getDailyCardProgress(db, getLocalDateStr(now));
   return {
     items,
     dueTotal: dueCountRow.cnt,

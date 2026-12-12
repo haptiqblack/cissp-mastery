@@ -19,6 +19,8 @@ RUN npm run build
 FROM node:22-alpine AS runtime
 WORKDIR /app
 
+RUN apk add --no-cache tzdata
+
 COPY package.json package-lock.json* ./
 COPY shared/package.json ./shared/
 COPY server/package.json ./server/

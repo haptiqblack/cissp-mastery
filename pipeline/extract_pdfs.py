@@ -39,7 +39,10 @@ OSG_CHAPTER_DOMAINS: dict[int, dict[str, Any]] = {
 }
 
 FIGURE_RX = re.compile(
-    r"\b(figure\s+\d+|following\s+(?:[\w\s-]{0,30})?(figure|diagram|image|table|chart|exhibit)|"
+    r"\b(figure\s+\d+|this\s+(?:figure|diagram|illustration|exhibit|table|chart)|"
+    r"following\s+(?:[\w\s-]{0,30})?(figure|diagram|image|table|chart|exhibit|illustration)|"
+    r"sees?\s+the\s+following\s+(?:message|results?|output)|"
+    r"appear\s+on\s+(?:his|her|their|the)\s+(?:computer\s+)?screen|"
     r"scenario\s+and\s+(?:diagram|figure|table|exhibit)|shown\s+(below|above|here)|"
     r"refer\s+to\s+the\s+(following\s+)?(diagram|figure|exhibit|table)|in\s+the\s+diagram)\b",
     re.IGNORECASE,
@@ -69,8 +72,60 @@ def get_pages_text(doc: pymupdf.Document, start_page_1: int, end_page_1: int) ->
     return "\n".join(chunks)
 
 
+def get_companion_pages_text(doc: pymupdf.Document, start_page_1: int, end_page_1: int) -> str:
+    """Extract Companion text in native PyMuPDF order while filtering clipped margin slivers."""
+    chunks = []
+    for p in range(max(1, start_page_1), min(len(doc), end_page_1) + 1):
+        d = doc[p - 1].get_text("dict")
+        blocks = d.get("blocks", [])
+
+        # Identify fragmented bottom-margin garble rows (y0 > 712.0) by quantized y0
+        bottom_rows: dict[float, list[tuple[int, int, str]]] = {}
+        for bi, b in enumerate(blocks):
+            if b.get("type") != 0:
+                continue
+            for li, l in enumerate(b.get("lines", [])):
+                y0 = round(float(l["bbox"][1]), 1)
+                if y0 > 712.0:
+                    txt = "".join(s.get("text", "") for s in l.get("spans", []))
+                    if txt.strip():
+                        bottom_rows.setdefault(y0, []).append((bi, li, txt))
+
+        skip_lines: set[tuple[int, int]] = set()
+        for items in bottom_rows.values():
+            row_txt = " ".join(t.strip() for _, _, t in items).strip()
+            if re.match(r"^(?:[A-L]\.|\d{1,3}\.|Answer:|Explanation:)", row_txt):
+                continue
+            tiny_fragments = sum(len(t.strip()) <= 2 for _, _, t in items)
+            if (len(items) >= 3 and tiny_fragments >= 3) or re.search(r"(?:\b[a-z]{1,2}\s+){3,}", row_txt):
+                for bi, li, _ in items:
+                    skip_lines.add((bi, li))
+
+        page_lines: list[str] = []
+        for bi, b in enumerate(blocks):
+            if b.get("type") != 0:
+                continue
+            for li, l in enumerate(b.get("lines", [])):
+                if (bi, li) in skip_lines:
+                    continue
+                y0 = float(l["bbox"][1])
+                txt = "".join(s.get("text", "") for s in l.get("spans", []))
+                stripped = txt.strip()
+                if not stripped:
+                    continue
+                if y0 < 63.0:
+                    is_marker = bool(re.match(r"^(?:[A-L]\.|\d{1,3}\.|Answer:|Explanation:)", stripped))
+                    is_shadow_y = abs(y0 - 60.1) < 0.25 or abs(y0 - 58.6) < 0.25
+                    has_garble = bool(re.search(r"(?:\b[a-z]{1,2}\s+){2,}", stripped)) or len(stripped) <= 2
+                    if not is_marker and (is_shadow_y or has_garble):
+                        continue
+                page_lines.append(txt)
+        chunks.append(clean_text("\n".join(page_lines)))
+    return "\n".join(chunks)
+
+
 def parse_mc_questions(text: str, allow_newline_after_num: bool = False) -> list[dict[str, Any]]:
-    """Parse numbered multiple-choice questions and A-F options from raw text."""
+    """Parse numbered multiple-choice questions and A-L options from raw text."""
     lines = [ln for ln in text.split("\n") if ln.strip()]
     # Pre-join lines where a question number or option letter is alone on a line (common in Companion)
     if allow_newline_after_num:
@@ -78,9 +133,11 @@ def parse_mc_questions(text: str, allow_newline_after_num: bool = False) -> list
         i = 0
         while i < len(lines):
             s = lines[i].strip()
-            if (re.match(r"^\d{1,3}\.$", s) or re.match(r"^[A-F]\.$", s)) and i + 1 < len(lines):
+            if (re.match(r"^\d{1,3}\.$", s) or re.match(r"^[A-L]\.$", s)) and i + 1 < len(lines):
                 nxt = lines[i + 1].strip()
-                if nxt:
+                # Never merge an option letter like "D." with the next question number "20."
+                is_opt_followed_by_q = bool(re.match(r"^[A-L]\.$", s) and re.match(r"^\d{1,3}\.(?:\s|$)", nxt))
+                if nxt and not is_opt_followed_by_q:
                     merged.append(f"{s} {nxt}")
                     i += 2
                     continue
@@ -89,12 +146,12 @@ def parse_mc_questions(text: str, allow_newline_after_num: bool = False) -> list
         # Split inline option markers like "...? A. Foo B. Bar C. Baz D. Qux"
         split_inline: list[str] = []
         for ln in merged:
-            parts = re.split(r"(?<=\S)\s+(?=[A-F]\.\s+\S)", ln)
+            parts = re.split(r"(?<=\S)\s+(?=[A-L]\.\s+\S)", ln)
             split_inline.extend(parts)
         lines = split_inline
 
     q_start_rx = re.compile(r"^\s*(\d{1,3})\.\s+(.*)$")
-    opt_start_rx = re.compile(r"^\s*([A-F])\.\s+(.*)$")
+    opt_start_rx = re.compile(r"^\s*([A-L])\.\s+(.*)$")
 
     questions: list[dict[str, Any]] = []
     current_q: dict[str, Any] | None = None
@@ -183,7 +240,7 @@ def parse_mc_questions(text: str, allow_newline_after_num: bool = False) -> list
                 letter = om.group(1)
                 # Ensure option letters progress reasonably (A first, or next letter)
                 existing = current_q["opt_lines"]
-                expected_letters = "ABCDEF"
+                expected_letters = "ABCDEFGHIJKL"
                 next_idx = len(existing)
                 if next_idx < len(expected_letters) and letter == expected_letters[next_idx]:
                     current_opt = letter
@@ -211,8 +268,10 @@ def parse_mc_questions(text: str, allow_newline_after_num: bool = False) -> list
 def parse_chapple_answers(text: str) -> dict[int, dict[str, str]]:
     """Parse Sybex/Chapple answer key format: '1. C. Explanation...' or matching answers."""
     answers: dict[int, dict[str, str]] = {}
-    ans_rx = re.compile(r"^\s*(\d{1,3})\.\s+([A-F])(?:\.|,|\s)\s*(.*)$")
-    multi_rx = re.compile(r"^\s*(\d{1,3})\.\s+([A-F](?:\s*,\s*[A-F])+)\.?\s*(.*)$")
+    ans_rx = re.compile(r"^\s*(\d{1,3})\.\s+([A-L])(?:\.|,|\s)\s*(.*)$")
+    multi_rx = re.compile(
+        r"^\s*(\d{1,3})\.\s+([A-L](?:(?:\s*,\s*(?:and\s+)?|\s+and\s+)[A-L])+)\.?\s*(.*)$"
+    )
     any_num_rx = re.compile(r"^\s*(\d{1,3})\.\s+(.*)$")
 
     current_num: int | None = None
@@ -244,7 +303,11 @@ def parse_chapple_answers(text: str) -> dict[int, dict[str, str]]:
                 flush()
                 last_num = num
                 current_num = num
-                current_letter = re.sub(r"\s+", "", m.group(2)).upper()
+                if mm:
+                    letters = re.findall(r"\b[A-L]\b", m.group(2))
+                    current_letter = ",".join(letters)
+                else:
+                    current_letter = m.group(2).upper()
                 rest = m.group(3).strip()
                 buf = [rest] if rest else []
                 continue
@@ -265,20 +328,35 @@ def parse_chapple_answers(text: str) -> dict[int, dict[str, str]]:
 
 
 def parse_companion_answers(text: str) -> dict[int, dict[str, str]]:
-    """Parse Companion answer format: '1.\\nAnswer: B. ...\\nExplanation: ...'."""
-    lines = text.split("\n")
+    """Parse Companion answer format, handling page-break swaps, bleeds, and multi-select."""
+    raw_lines = [ln for ln in text.split("\n") if ln.strip()]
+
+    # Handle page-break inversion where 'Answer: X. ...' appears right before standalone 'N.'
+    reordered: list[str] = []
+    i = 0
+    while i < len(raw_lines):
+        s = raw_lines[i].strip()
+        if s.startswith("Answer") and not re.match(r"^\d{1,3}\.", s) and i + 1 < len(raw_lines):
+            nxt = raw_lines[i + 1].strip()
+            if re.match(r"^\d{1,3}\.$", nxt):
+                reordered.append(f"{nxt} {s}")
+                i += 2
+                continue
+        reordered.append(raw_lines[i])
+        i += 1
+
     # Merge standalone '1.' with 'Answer: ...' if split
     merged: list[str] = []
     i = 0
-    while i < len(lines):
-        s = lines[i].strip()
-        if re.match(r"^\d{1,3}\.$", s) and i + 1 < len(lines):
-            nxt = lines[i + 1].strip()
+    while i < len(reordered):
+        s = reordered[i].strip()
+        if re.match(r"^\d{1,3}\.$", s) and i + 1 < len(reordered):
+            nxt = reordered[i + 1].strip()
             if nxt.startswith("Answer"):
                 merged.append(f"{s} {nxt}")
                 i += 2
                 continue
-        merged.append(lines[i])
+        merged.append(reordered[i])
         i += 1
 
     # Also handle 'Answer:\nA. ...'
@@ -294,7 +372,12 @@ def parse_companion_answers(text: str) -> dict[int, dict[str, str]]:
         merged2.append(merged[i])
         i += 1
 
-    ans_rx = re.compile(r"^\s*(\d{1,3})\.\s*Answer:\s*([A-F])(?:\.|,|\b)\s*(.*)$", re.IGNORECASE)
+    multi_ans_rx = re.compile(
+        r"^\s*(\d{1,3})\.\s*Answer:\s*([A-L](?:(?:\s*,\s*(?:and\s+)?|\s+and\s+)[A-L])+)\.?\s*(.*)$",
+        re.IGNORECASE,
+    )
+    ans_rx = re.compile(r"^\s*(\d{1,3})\.\s*Answer:\s*([A-L])(?:\.|,|\b)\s*(.*)$", re.IGNORECASE)
+    unnumbered_ans_rx = re.compile(r"^\s*Answer:\s*([A-L])(?:\.|,|\b)\s*(.*)$", re.IGNORECASE)
     answers: dict[int, dict[str, str]] = {}
     current_num: int | None = None
     current_letter = ""
@@ -305,7 +388,17 @@ def parse_companion_answers(text: str) -> dict[int, dict[str, str]]:
         nonlocal current_num, current_letter, buf
         if current_num is not None:
             full = re.sub(r"\s+", " ", " ".join(buf)).strip()
-            # Clean leading "Explanation:" label if desired, keep full context
+            # If short lead before Explanation: contains additional option letters (e.g., "Foo and D. Bar Explanation:")
+            m_exp = re.match(r"^(.+?)\s+Explanation:", full)
+            if m_exp and "," not in current_letter:
+                extra = re.findall(r"(?:,|and)\s*([A-L])\.\s", m_exp.group(1), re.IGNORECASE)
+                if extra:
+                    seen_l = [current_letter]
+                    for l in extra:
+                        lu = l.upper()
+                        if lu not in seen_l:
+                            seen_l.append(lu)
+                    current_letter = ",".join(sorted(seen_l))
             answers[current_num] = {
                 "correct_option": current_letter,
                 "explanation": full,
@@ -318,21 +411,97 @@ def parse_companion_answers(text: str) -> dict[int, dict[str, str]]:
         s = line.strip()
         if not s:
             continue
-        m = ans_rx.match(line)
+        mm = multi_ans_rx.match(line)
+        am = ans_rx.match(line)
+        m = mm or am
         if m:
             num = int(m.group(1))
             if (last_num == 0 and num == 1) or (num > last_num and num <= last_num + 5):
                 flush()
                 last_num = num
                 current_num = num
-                current_letter = m.group(2).upper()
+                if mm:
+                    current_letter = ",".join(sorted(set(re.findall(r"\b[A-L]\b", m.group(2)))))
+                else:
+                    current_letter = m.group(2).upper()
                 rest = m.group(3).strip()
                 buf = [rest] if rest else []
                 continue
+
+        # Detect page-break Answer: bleed when Explanation: was already emitted for current question
+        um = unnumbered_ans_rx.match(line)
+        if um and current_num is not None and any("Explanation:" in chunk for chunk in buf):
+            flush()
+            last_num += 1
+            current_num = last_num
+            current_letter = um.group(1).upper()
+            rest = um.group(2).strip()
+            buf = [rest] if rest else []
+            continue
+
         if current_num is not None:
             buf.append(s)
     flush()
     return answers
+
+
+def _dedup_adjacent_phrases(text: str) -> str:
+    """Remove accidental adjacent duplicate multi-word phrases caused by PDF page wraps."""
+    cleaned = re.sub(r"\(\s*Select all that apply\.\)\s*\(\s*Select all that apply\.\)", "(Select all that apply.)", text, flags=re.IGNORECASE)
+    cleaned = re.sub(r"all that apply\.\)\s+all that apply\.\)", "all that apply.)", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"\b([a-zA-Z][a-zA-Z\s]{6,45}?)[,\s]+\1\b", r"\1", cleaned, flags=re.IGNORECASE)
+    return re.sub(r"\s+", " ", cleaned).strip()
+
+
+def clean_companion_questions(questions: list[dict[str, Any]]) -> None:
+    """Deduplicate page-break phrases, fix comp-ch03-069, and reconcile answer letters."""
+    for q in questions:
+        q["stem"] = _dedup_adjacent_phrases(q["stem"])
+        q["options"] = {k: _dedup_adjacent_phrases(v) for k, v in q["options"].items()}
+        if q.get("explanation"):
+            exp_clean = _dedup_adjacent_phrases(q["explanation"])
+            if "Explanation:" in exp_clean:
+                lead_part, rest_part = exp_clean.split("Explanation:", 1)
+                ans_matches = list(re.finditer(r"(?:\b\d{1,3}\.\s+)?Answer:\s*[A-L]\.\s+", lead_part))
+                if ans_matches:
+                    lead_part = lead_part[ans_matches[-1].end():].strip()
+                    exp_clean = f"{lead_part} Explanation:{rest_part}"
+            q["explanation"] = exp_clean
+
+        if q["id"] == "comp-ch03-069":
+            q["stem"] = "In the context of outsourcing IT systems, which statement accurately describes regulatory and compliance obligations?"
+            if "A" in q["options"]:
+                q["options"]["A"] = "Applicable regulatory and compliance requirements must be clearly communicated and agreed upon with the provider."
+
+        # Answer-text reconciliation: check if explanation quotes a different option verbatim
+        corr = q.get("correct_option") or ""
+        exp = q.get("explanation") or ""
+        opts = q.get("options") or {}
+        if corr and "," not in corr and opts:
+            m = re.match(r"^(.+?)\s+Explanation:", exp)
+            if m:
+                def norm(txt: str) -> str:
+                    return re.sub(r"\W+", "", txt).lower()
+
+                lead_raw = m.group(1).strip()
+                # Also handle multi-select answers explicitly enumerated like "C, D, E. Clean desk..."
+                lead_n = norm(lead_raw)
+                corr_n = norm(opts.get(corr, ""))
+                if lead_n and corr_n and lead_n[:25] != corr_n[:25] and lead_n != corr_n:
+                    matches = [
+                        k
+                        for k, v in opts.items()
+                        if norm(v) and (norm(v) == lead_n or (len(lead_n) >= 20 and norm(v).startswith(lead_n[:25])))
+                    ]
+                    if len(matches) == 1:
+                        q["correct_option"] = matches[0]
+                elif "," in lead_raw[:15]:
+                    # E.g. comp-ch04-083 where Explanation lists multiple options
+                    matched_multi = [
+                        k for k, v in opts.items() if norm(v) and len(norm(v)) >= 8 and norm(v) in lead_n
+                    ]
+                    if len(matched_multi) >= 2:
+                        q["correct_option"] = ",".join(sorted(matched_multi))
 
 
 def extract_study_essentials_bullets(doc: pymupdf.Document, start_page_1: int, end_page_1: int) -> list[str]:
@@ -648,7 +817,7 @@ def extract_companion() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
         ch_title = m.group(2).strip()
         domain_id = chap_domain_map.get(ch_num)
 
-        full_text = get_pages_text(doc, start_p, end_p)
+        full_text = get_companion_pages_text(doc, start_p, end_p)
         # Strip Springer copyright/DOI footer noise
         full_text = re.sub(r"©\s*Mohamed Aly Bouke\s*\d{4}.*?(\n|$)", "\n", full_text)
         full_text = re.sub(r"https://doi\.org/\S+", "", full_text)
@@ -703,6 +872,7 @@ def extract_companion() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
                 })
 
     doc.close()
+    clean_companion_questions(questions)
     (EXTRACTED_DIR / "companion_questions.json").write_text(
         json.dumps(questions, indent=2, ensure_ascii=False), encoding="utf-8"
     )

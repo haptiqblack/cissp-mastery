@@ -449,6 +449,31 @@ def format_card_back_markdown(back: str, card_type: str) -> str:
     return _bold_leading_subject(txt) if len(sentences) == 1 else txt
 
 
+OSG_FLASHCARD_OVERRIDES: dict[str, dict[str, str]] = {
+    "fc-osg-ch01-17": {
+        "front": "What are the **6 key security roles** and what does each do?",
+        "back": (
+            "- **Senior Manager:** Ultimately accountable for security; sets policy, approves risk, and provides budget/sponsorship.\n"
+            "- **Security Professional:** Designs, implements, monitors, and advises on security architecture and controls (e.g., CISO/engineers).\n"
+            "- **Asset (Data) Owner:** Business leader who classifies data, defines access rules, and owns asset risk.\n"
+            "- **Custodian:** Day-to-day technical caretaker implementing controls, backups, and patching per the owner's policy.\n"
+            "- **User:** End user authorized to access systems who must follow Acceptable Use Policies and report incidents.\n"
+            "- **Auditor:** Independent reviewer who assesses compliance and control effectiveness objectively."
+        ),
+    },
+    "fc-osg-ch01-02": {
+        "front": "What are the **5 elements of AAA services** and how do they work together?",
+        "back": (
+            "- **Identification:** Claiming an identity (e.g., username, badge ID) — *who you say you are*.\n"
+            "- **Authentication:** Proving that claimed identity via factors (something you know, have, or are).\n"
+            "- **Authorization:** Determining what an authenticated subject is allowed to access or do (least privilege / permissions).\n"
+            "- **Auditing:** Recording system events and user actions in tamper-evident logs for review and compliance.\n"
+            "- **Accounting (Accountability):** Tracking resource usage and tying logged actions back to a unique individual (requires non-shared accounts)."
+        ),
+    },
+}
+
+
 def make_osg_flashcards(lessons_by_domain: dict[int, list[dict[str, Any]]], existing_fronts: set[str]) -> list[dict[str, Any]]:
     ee_path = EXTRACTED_DIR / "osg" / "exam_essentials.json"
     ee_sections = json.loads(ee_path.read_text(encoding="utf-8"))
@@ -483,6 +508,10 @@ def make_osg_flashcards(lessons_by_domain: dict[int, list[dict[str, Any]]], exis
 
             les = best_matching_lesson(f"{lead} {raw_back}", lessons_by_domain[dom_id])
             slug = f"fc-osg-ch{ch:02d}-{idx:02d}"
+            override = OSG_FLASHCARD_OVERRIDES.get(slug)
+            if override:
+                front = override["front"]
+                back = override["back"]
             cards.append({
                 "slug": slug,
                 "domain_id": dom_id,
@@ -685,7 +714,7 @@ def main() -> None:
         export_lessons.append(clean_l)
 
     pack = {
-        "version": "1.2.0",
+        "version": "1.3.0",
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "metadata": {
             "sources": ["OSG_10ED", "OPT_4ED", "COMPANION_2024"],

@@ -64,7 +64,7 @@ function LayoutShell() {
   }, []);
 
   return (
-    <div className="min-h-[100dvh] flex flex-col md:flex-row bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
+    <div className="h-[100dvh] md:h-auto md:min-h-[100dvh] overflow-hidden md:overflow-visible flex flex-col md:flex-row bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
       {/* Desktop / iPad Sidebar */}
       <aside
         className="hidden md:flex md:w-64 md:flex-col md:fixed md:inset-y-0 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900"
@@ -148,7 +148,7 @@ function LayoutShell() {
 
       {/* Mobile Top Header */}
       <header
-        className="md:hidden sticky top-0 z-30 flex items-center gap-3 pb-2.5 border-b border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur-sm"
+        className="md:hidden shrink-0 z-30 flex items-center gap-3 pb-2.5 border-b border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur-sm"
         style={{
           paddingTop: 'max(0.625rem, env(safe-area-inset-top))',
           paddingLeft: 'max(1rem, env(safe-area-inset-left))',
@@ -187,7 +187,10 @@ function LayoutShell() {
       </header>
 
       {/* Main Content */}
-      <main className="flex-1 md:pl-64 pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:pb-8 md:pt-[env(safe-area-inset-top)] md:pr-[env(safe-area-inset-right)]">
+      <main
+        id="app-main-scroll"
+        className="flex-1 min-h-0 overflow-y-auto overscroll-contain md:overflow-visible md:pl-64 pb-6 md:pb-8 md:pt-[env(safe-area-inset-top)] md:pr-[env(safe-area-inset-right)]"
+      >
         <div className="max-w-6xl mx-auto px-4 sm:px-6 py-5 sm:py-7">
           {updateState.updateAvailable && dismissedBuildId !== updateState.serverBuildId && (
             <div className="mb-5 rounded-2xl border border-emerald-500/35 bg-emerald-500/10 dark:bg-emerald-950/35 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
@@ -224,7 +227,7 @@ function LayoutShell() {
 
       {/* Mobile Bottom Nav */}
       <nav
-        className="md:hidden fixed bottom-0 inset-x-0 z-30 border-t border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur-sm grid grid-cols-6"
+        className="md:hidden shrink-0 z-30 border-t border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur-sm grid grid-cols-6"
         style={{
           paddingBottom: 'env(safe-area-inset-bottom)',
           paddingLeft: 'env(safe-area-inset-left)',

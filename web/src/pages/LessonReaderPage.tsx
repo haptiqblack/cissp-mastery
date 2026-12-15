@@ -35,6 +35,7 @@ export function LessonReaderPage() {
   useEffect(() => {
     if (!slug) return;
     window.scrollTo({ top: 0, behavior: 'smooth' });
+    document.getElementById('app-main-scroll')?.scrollTo({ top: 0, behavior: 'smooth' });
     setLoading(true);
     setSelectedAnswers({});
     api

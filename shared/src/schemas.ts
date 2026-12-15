@@ -69,7 +69,7 @@ export const QuestionPackSchema = z.object({
   lesson_slug: z.string().regex(/^[a-z0-9-]+$/),
   stem: z.string().min(15),
   options: z.record(z.string(), z.string().min(1)),
-  correct_option: z.string().regex(/^[A-F](,[A-F])*$/),
+  correct_option: z.string().regex(/^[A-L](,[A-L])*$/),
   is_multi_select: z.boolean(),
   explanation: z.string().min(20),
   difficulty_irt: z.number().min(-2.0).max(2.0),
@@ -146,9 +146,9 @@ export const ExamStartSchema = z.object({
 
 export const ExamAnswerSchema = z.object({
   questionId: z.number().int().positive(),
-  selectedOption: z.string().regex(/^[A-F](,[A-F])*$/),
+  selectedOption: z.string().regex(/^[A-L](,[A-L])*$/),
   flagged: z.boolean().optional(),
-  eliminatedOptions: z.array(z.string().regex(/^[A-F]$/)).optional(),
+  eliminatedOptions: z.array(z.string().regex(/^[A-L]$/)).optional(),
   timeSpentSec: z.number().int().min(0).max(3600).optional(),
 });
 

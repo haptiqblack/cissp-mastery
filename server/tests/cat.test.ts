@@ -97,6 +97,20 @@ describe('CISSP CAT IRT engine', () => {
         expect(weakFinal.passed).toBe(false);
         expect(weakFinal.scaledScore!).toBeLessThan(700);
       }
+
+      // 3. Verify extended A-J multi-select question (osg-ch12-q008) grades cleanly in any selection order
+      const q008 = db
+        .prepare("SELECT id, options_json, correct_option FROM questions WHERE slug = 'osg-ch12-q008'")
+        .get() as { id: number; options_json: string; correct_option: string } | undefined;
+      expect(q008).toBeDefined();
+      expect(q008!.correct_option).toBe('A,C,D,F,G,H,J');
+      const practice = startExamSession(db, { mode: 'quick', questionCount: 5 });
+      const gradeRes = submitExamAnswer(db, practice.sessionId, {
+        questionId: q008!.id,
+        selectedOption: 'J,H,G,F,D,C,A',
+        timeSpentSec: 20,
+      });
+      expect('ok' in gradeRes && gradeRes.ok && gradeRes.isCorrect).toBe(true);
     } finally {
       db.close();
     }

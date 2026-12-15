@@ -1,5 +1,6 @@
 import {
   AlertCircle,
+  Check,
   CheckCircle2,
   Clock,
   Flag,
@@ -157,6 +158,8 @@ export function ExamRunnerPage() {
     setFlagged(false);
     setSession((prev) => (prev ? { ...prev, questionCount: prev.questionCount + 1 } : prev));
     questionStartRef.current = Date.now();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    document.getElementById('app-main-scroll')?.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleFinishEarly = async () => {
@@ -314,11 +317,33 @@ export function ExamRunnerPage() {
                   if (isRight) cls = 'border-emerald-500 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 font-medium';
                   else if (isPicked) cls = 'border-rose-500 bg-rose-500/10 text-rose-700 dark:text-rose-300';
                   return (
-                    <div key={letter} className={`px-3 py-2 rounded-lg border flex items-start gap-1.5 ${cls}`}>
-                      <span className="font-bold shrink-0">{letter}.</span>
-                      <div className="inline-prose min-w-0">
-                        <ReactMarkdown remarkPlugins={[remarkGfm]}>{txt}</ReactMarkdown>
+                    <div key={letter} className={`px-3 py-2 rounded-lg border flex items-start justify-between gap-2 ${cls}`}>
+                      <div className="flex items-start gap-1.5 min-w-0">
+                        <span className="font-bold shrink-0">{letter}.</span>
+                        <div className="inline-prose min-w-0">
+                          <ReactMarkdown remarkPlugins={[remarkGfm]}>{txt}</ReactMarkdown>
+                        </div>
                       </div>
+                      {a.isMultiSelect && (isRight || isPicked) && (
+                        <div className="flex items-center gap-1 shrink-0 text-[10px] font-bold uppercase">
+                          {isPicked && (
+                            <span
+                              className={`px-1.5 py-0.5 rounded ${
+                                isRight
+                                  ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300'
+                                  : 'bg-rose-500/20 text-rose-700 dark:text-rose-300'
+                              }`}
+                            >
+                              Your pick
+                            </span>
+                          )}
+                          {isRight && !isPicked && (
+                            <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-700 dark:text-emerald-300">
+                              Correct
+                            </span>
+                          )}
+                        </div>
+                      )}
                     </div>
                   );
                 })}
@@ -395,10 +420,14 @@ export function ExamRunnerPage() {
 
       {/* Question Card */}
       <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-5">
-        <div className="flex items-center justify-between text-xs text-slate-500">
-          <span>
-            {currentQ.isMultiSelect ? 'Select ALL that apply' : 'Select the BEST answer'}
-          </span>
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+          {currentQ.isMultiSelect ? (
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border border-indigo-500/30 font-semibold">
+              Multi-Select: Choose all that apply ({selected.length} selected)
+            </span>
+          ) : (
+            <span>Select the BEST answer</span>
+          )}
           <div className="flex items-center gap-2">
             <button
               type="button"
@@ -457,6 +486,24 @@ export function ExamRunnerPage() {
                 className={`flex items-start justify-between gap-3 min-h-[52px] p-3.5 rounded-xl border cursor-pointer transition ${cardCls}`}
               >
                 <div className={`text-sm flex-1 flex items-start gap-2.5 min-w-0 ${isElim ? 'line-through opacity-45' : ''}`}>
+                  {currentQ.isMultiSelect && (
+                    <span
+                      aria-hidden="true"
+                      className={`w-4 h-4 mt-1 rounded border flex items-center justify-center shrink-0 transition ${
+                        instantFeedback
+                          ? isRight
+                            ? 'border-emerald-500 bg-emerald-500 text-white'
+                            : isSel
+                              ? 'border-rose-500 bg-rose-500 text-white'
+                              : 'border-slate-300 dark:border-slate-700'
+                          : isSel
+                            ? 'border-indigo-600 bg-indigo-600 text-white'
+                            : 'border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900'
+                      }`}
+                    >
+                      {(isSel || (instantFeedback && isRight)) && <Check className="w-3 h-3 stroke-[3]" />}
+                    </span>
+                  )}
                   <span className="font-bold text-indigo-600 dark:text-indigo-400 shrink-0 leading-relaxed">
                     {letter}.
                   </span>
@@ -495,14 +542,19 @@ export function ExamRunnerPage() {
               <div className="flex items-center gap-2 font-bold text-sm">
                 {instantFeedback.isCorrect ? (
                   <>
-                    <CheckCircle2 className="w-4 h-4 text-emerald-500" />
-                    <span className="text-emerald-700 dark:text-emerald-300">Correct!</span>
+                    <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
+                    <span className="text-emerald-700 dark:text-emerald-300">
+                      {currentQ.isMultiSelect
+                        ? `Correct! (${instantFeedback.correctOption})`
+                        : 'Correct!'}
+                    </span>
                   </>
                 ) : (
                   <>
-                    <AlertCircle className="w-4 h-4 text-rose-500" />
+                    <AlertCircle className="w-4 h-4 text-rose-500 shrink-0" />
                     <span className="text-rose-700 dark:text-rose-300">
-                      Incorrect — Answer is {instantFeedback.correctOption}
+                      Incorrect — Your answer: {[...selected].sort().join(',') || '—'} • Correct:{' '}
+                      {instantFeedback.correctOption}
                     </span>
                   </>
                 )}

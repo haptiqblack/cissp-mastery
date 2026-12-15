@@ -472,6 +472,15 @@ def clean_companion_questions(questions: list[dict[str, Any]]) -> None:
             q["stem"] = "In the context of outsourcing IT systems, which statement accurately describes regulatory and compliance obligations?"
             if "A" in q["options"]:
                 q["options"]["A"] = "Applicable regulatory and compliance requirements must be clearly communicated and agreed upon with the provider."
+        elif q["id"] == "comp-ch08-088":
+            q["stem"] = "A switch port is configured as a mirrored (SPAN) port to copy network traffic for passive inspection. Which network device is most likely to be connected to this mirrored port?"
+            q["explanation"] = (
+                "An intrusion detection system (IDS) Explanation: A mirrored (SPAN) port sends a copy of switch traffic "
+                "out-of-band for passive monitoring, which is how a network IDS operates without adding latency or a "
+                "single point of failure. An IPS (A) must sit inline so it can actively block malicious packets. "
+                "A honeypot (C) is a decoy system designed to attract attackers, and a sandbox (D) is an isolated "
+                "environment for detonating suspicious files—neither requires a switch SPAN mirror."
+            )
 
         # Answer-text reconciliation: check if explanation quotes a different option verbatim
         corr = q.get("correct_option") or ""

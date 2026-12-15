@@ -130,15 +130,49 @@ export async function askGeminiTutor(
     ? params.question
     : `[Study Context]\n${contextBlock}\n\n[Student Question]\n${params.question}`;
 
-  const client = new GoogleGenAI({ apiKey });
-  const interaction = await client.interactions.create({
-    model: TUTOR_MODEL,
-    system_instruction: CISSP_TUTOR_SYSTEM_PROMPT,
-    input,
-    ...(params.previousInteractionId
-      ? { previous_interaction_id: params.previousInteractionId }
-      : {}),
-  });
+  const client = new GoogleGenAI({ apiKey, httpOptions: { timeout: 45_000 } });
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 45_000);
+  let interaction;
+  try {
+    interaction = await Promise.race([
+      client.interactions.create(
+        {
+          model: TUTOR_MODEL,
+          system_instruction: CISSP_TUTOR_SYSTEM_PROMPT,
+          input,
+          generation_config: {
+            thinking_level: 'low',
+            max_output_tokens: 1024,
+          },
+          ...(params.previousInteractionId
+            ? { previous_interaction_id: params.previousInteractionId }
+            : {}),
+        },
+        { timeout: 45_000, signal: controller.signal },
+      ),
+      new Promise<never>((_, reject) => {
+        controller.signal.addEventListener(
+          'abort',
+          () => reject(new Error('TUTOR_TIMEOUT')),
+          { once: true },
+        );
+      }),
+    ]);
+  } catch (err) {
+    if (
+      err instanceof Error &&
+      (err.message === 'TUTOR_TIMEOUT' ||
+        err.name === 'AbortError' ||
+        err.name === 'TimeoutError' ||
+        /timed?\s*out/i.test(err.message))
+    ) {
+      throw new Error('TUTOR_TIMEOUT');
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
 
   const reply = interaction.output_text ?? 'No response text was returned by Gemini.';
   return {

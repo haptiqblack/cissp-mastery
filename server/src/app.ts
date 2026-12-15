@@ -803,6 +803,9 @@ export function createApp(opts: AppOptions): Hono {
       if (err instanceof Error && err.message === 'TUTOR_DISABLED') {
         return c.json({ error: 'AI Tutor is not configured. Add a Gemini API key in Settings.' }, 503);
       }
+      if (err instanceof Error && err.message === 'TUTOR_TIMEOUT') {
+        return c.json({ error: 'AI Tutor timed out — please try asking again.' }, 504);
+      }
       const message = err instanceof Error ? err.message : 'Gemini request failed';
       return c.json({ error: message }, 502);
     }

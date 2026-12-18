@@ -456,8 +456,11 @@ def _dedup_adjacent_phrases(text: str) -> str:
 def clean_companion_questions(questions: list[dict[str, Any]]) -> None:
     """Deduplicate page-break phrases, fix comp-ch03-069, and reconcile answer letters."""
     for q in questions:
-        q["stem"] = _dedup_adjacent_phrases(q["stem"])
-        q["options"] = {k: _dedup_adjacent_phrases(v) for k, v in q["options"].items()}
+        q["stem"] = re.sub(r'([.?:"”])\s+[A-F]$', r"\1", _dedup_adjacent_phrases(q["stem"])).strip()
+        q["options"] = {
+            k: re.sub(r'([.?:"”])\s+[A-F]$', r"\1", _dedup_adjacent_phrases(v)).strip()
+            for k, v in q["options"].items()
+        }
         if q.get("explanation"):
             exp_clean = _dedup_adjacent_phrases(q["explanation"])
             if "Explanation:" in exp_clean:

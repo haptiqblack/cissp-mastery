@@ -456,7 +456,11 @@ export const api = {
       ok: boolean;
       nextDue: string;
       intervalLabel: string;
+      state: number;
       reps: number;
+      lapses: number;
+      dueInMs: number;
+      previews: Record<'1' | '2' | '3' | '4', string>;
       todayReviewed: number;
       dailyCardsGoal: number;
       lessonPromoted?: { slug: string; title: string } | null;

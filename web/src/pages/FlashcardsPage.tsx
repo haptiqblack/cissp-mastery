@@ -20,6 +20,8 @@ const DOMAIN_OPTIONS = [
   { id: 8, label: 'D8: Software DevSec' },
 ];
 
+type SessionCard = FlashcardItem & { isRetest?: boolean };
+
 export function FlashcardsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const { tutor } = useAppContext();
@@ -30,7 +32,7 @@ export function FlashcardsPage() {
     return p >= 1 && p <= 8 ? p : 0;
   });
   const [mode, setMode] = useState<'srs' | 'cram'>('srs');
-  const [cards, setCards] = useState<FlashcardItem[]>([]);
+  const [cards, setCards] = useState<SessionCard[]>([]);
   const [counts, setCounts] = useState({ dueTotal: 0, newTotal: 0 });
   const [todayReviewed, setTodayReviewed] = useState(0);
   const [dailyCardsGoal, setDailyCardsGoal] = useState(25);
@@ -43,6 +45,7 @@ export function FlashcardsPage() {
   const [loading, setLoading] = useState(true);
   const [tutorOpen, setTutorOpen] = useState(false);
   const shownAtRef = useRef<number>(Date.now());
+  const requeueCountsRef = useRef<Map<number, number>>(new Map());
   const localToday = () => {
     const d = new Date();
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -54,6 +57,7 @@ export function FlashcardsPage() {
     setIdx(0);
     setFlipped(false);
     setShowHint(false);
+    requeueCountsRef.current.clear();
     lastLocalDateRef.current = localToday();
     try {
       const domArg = domainId > 0 ? domainId : undefined;
@@ -123,6 +127,34 @@ export function FlashcardsPage() {
         if (outcome.lessonPromoted) {
           setPromotedLesson(outcome.lessonPromoted);
         }
+
+        const isShortTerm =
+          (outcome.state === 1 || outcome.state === 3) && outcome.dueInMs <= 15 * 60_000;
+        if (isShortTerm) {
+          const prevRequeues = requeueCountsRef.current.get(current.id) ?? 0;
+          if (prevRequeues < 3) {
+            requeueCountsRef.current.set(current.id, prevRequeues + 1);
+            const requeued: SessionCard = {
+              ...current,
+              isNew: false,
+              isRetest: true,
+              fsrsState: {
+                state: outcome.state,
+                reps: outcome.reps,
+                lapses: outcome.lapses,
+                due: outcome.nextDue,
+              },
+              previews: outcome.previews,
+            };
+            const offset = rating === 1 ? 4 : 7;
+            setCards((prev) => {
+              const next = [...prev];
+              const insertAt = Math.min(prev.length, idx + 1 + offset);
+              next.splice(insertAt, 0, requeued);
+              return next;
+            });
+          }
+        }
       }
       setReviewedCount((c) => c + 1);
       setFlipped(false);
@@ -130,7 +162,7 @@ export function FlashcardsPage() {
       setIdx((i) => i + 1);
       shownAtRef.current = Date.now();
     },
-    [current, mode, todayReviewed],
+    [current, idx, mode, todayReviewed],
   );
 
   useEffect(() => {
@@ -382,9 +414,15 @@ export function FlashcardsPage() {
             <div>
               <div className="flex items-center justify-between gap-2 mb-4">
                 <div className="flex items-center gap-2">
-                  <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-indigo-500/15 text-indigo-600 dark:text-indigo-400">
-                    {current.isNew ? 'New Card' : `Review #${(current.fsrsState?.reps ?? 0) + 1}`}
-                  </span>
+                  {current.isRetest ? (
+                    <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30">
+                      Re-test
+                    </span>
+                  ) : (
+                    <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-indigo-500/15 text-indigo-600 dark:text-indigo-400">
+                      {current.isNew ? 'New Card' : `Review #${(current.fsrsState?.reps ?? 0) + 1}`}
+                    </span>
+                  )}
                   <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold capitalize bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
                     {current.cardType}
                   </span>
@@ -470,21 +508,22 @@ export function FlashcardsPage() {
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
               {(
                 [
-                  { rating: 1, label: 'Again', cls: 'bg-rose-600 hover:bg-rose-500 text-white' },
-                  { rating: 2, label: 'Hard', cls: 'bg-amber-600 hover:bg-amber-500 text-white' },
-                  { rating: 3, label: 'Good', cls: 'bg-emerald-600 hover:bg-emerald-500 text-white' },
-                  { rating: 4, label: 'Easy', cls: 'bg-sky-600 hover:bg-sky-500 text-white' },
+                  { rating: 1, label: 'Again', cue: 'Forgot', cls: 'bg-rose-600 hover:bg-rose-500 text-white' },
+                  { rating: 2, label: 'Hard', cue: 'Tough', cls: 'bg-amber-600 hover:bg-amber-500 text-white' },
+                  { rating: 3, label: 'Good', cue: 'Got it', cls: 'bg-emerald-600 hover:bg-emerald-500 text-white' },
+                  { rating: 4, label: 'Easy', cue: 'Instant', cls: 'bg-sky-600 hover:bg-sky-500 text-white' },
                 ] as const
               ).map((b) => (
                 <button
                   key={b.rating}
                   onClick={() => void rateCard(b.rating)}
-                  className={`min-h-[54px] py-3 px-2 rounded-xl flex flex-col items-center justify-center transition ${b.cls}`}
+                  className={`min-h-[62px] py-2.5 px-2 rounded-xl flex flex-col items-center justify-center transition ${b.cls}`}
                 >
-                  <span className="text-xs sm:text-sm font-bold">
+                  <span className="text-xs sm:text-sm font-bold leading-tight">
                     {b.rating}. {b.label}
                   </span>
-                  <span className="text-[11px] opacity-90 mt-0.5">
+                  <span className="text-[10px] opacity-85 leading-tight mt-0.5">{b.cue}</span>
+                  <span className="text-[11px] font-semibold opacity-95 mt-0.5">
                     {mode === 'srs' ? current.previews[String(b.rating) as '1' | '2' | '3' | '4'] : 'Next'}
                   </span>
                 </button>

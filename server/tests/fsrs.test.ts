@@ -134,4 +134,70 @@ describe('FSRS-5 spaced repetition engine', () => {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it('graduates new cards on Good, keeps Again/Hard short-term, and prioritizes Learning/Relearning over overdue Reviews', () => {
+    const db = openDatabase(':memory:');
+    try {
+      const pack = JSON.parse(fs.readFileSync(PACK_PATH, 'utf8'));
+      importContentPack(db, pack);
+
+      const deck = getDueFlashcards(db, { domainId: 1, limit: 10, includeNew: true });
+      const goodCardId = deck.items[0].id;
+      const againCardId = deck.items[1].id;
+      const hardCardId = deck.items[2].id;
+      const overdueReviewCardId = deck.items[3].id;
+      const now = new Date('2026-12-18T12:00:00Z');
+
+      // 1. New card rated Good (3) graduates straight to Review (>= 1 day, no 10m bounce)
+      const goodRes = recordFsrsReview(db, 'flashcard', goodCardId, 3, 2000, now);
+      expect(goodRes.state).toBe(2);
+      expect(goodRes.dueInMs).toBeGreaterThanOrEqual(24 * 60 * 60_000);
+      expect(goodRes.previews['1']).toBeTruthy();
+
+      // 2. New card rated Again (1) stays in Learning <= 2m; Hard (2) stays in Learning <= 5m
+      const againRes = recordFsrsReview(db, 'flashcard', againCardId, 1, 2000, now);
+      expect(againRes.state).toBe(1);
+      expect(againRes.dueInMs).toBeLessThanOrEqual(2 * 60_000);
+      expect(againRes.previews['3']).toBeTruthy();
+
+      const hardRes = recordFsrsReview(db, 'flashcard', hardCardId, 2, 2000, now);
+      expect(hardRes.state).toBe(1);
+      expect(hardRes.dueInMs).toBeLessThanOrEqual(5 * 60_000);
+
+      // 3. Graduated Review card rated Again (1) enters Relearning (state 3, <= 10m)
+      recordFsrsReview(db, 'flashcard', overdueReviewCardId, 4, 2000, now);
+      const later = new Date(now.getTime() + 10 * 86_400_000);
+      const lapseRes = recordFsrsReview(db, 'flashcard', overdueReviewCardId, 1, 2000, later);
+      expect(lapseRes.state).toBe(3);
+      expect(lapseRes.dueInMs).toBeLessThanOrEqual(10 * 60_000);
+
+      // 4. Queue priority: Relearning (due 1m ago) surfaces BEFORE overdue Review (due 3 days ago)
+      const checkNow = new Date(later.getTime() + 6 * 60_000); // lapseRes is due ~1m ago
+      db.prepare(
+        `UPDATE fsrs_states
+         SET state = 2, due = ?
+         WHERE entity_type = 'flashcard' AND entity_id = ?`,
+      ).run(new Date(checkNow.getTime() - 3 * 86_400_000).toISOString(), goodCardId);
+      db.prepare(
+        `UPDATE fsrs_states
+         SET state = 3, due = ?
+         WHERE entity_type = 'flashcard' AND entity_id = ?`,
+      ).run(new Date(checkNow.getTime() - 60_000).toISOString(), overdueReviewCardId);
+
+      const prioritized = getDueFlashcards(db, {
+        domainId: 1,
+        limit: 10,
+        includeNew: false,
+        now: checkNow,
+      });
+      // All Learning/Relearning items must come before any Review (state 2) item
+      expect(prioritized.items[0].fsrsState?.state).not.toBe(2);
+      const relearningPos = prioritized.items.findIndex((i) => i.id === overdueReviewCardId);
+      const overdueReviewPos = prioritized.items.findIndex((i) => i.id === goodCardId);
+      expect(relearningPos).toBeGreaterThanOrEqual(0);
+      expect(overdueReviewPos).toBeGreaterThan(relearningPos);
+    } finally {
+      db.close();
+    }
+  });
 });

@@ -39,8 +39,15 @@ function getDailyCardProgress(db: DatabaseSync, todayStr: string): { todayReview
   };
 }
 
-function makeScheduler(retention: number) {
-  return fsrs(generatorParameters({ request_retention: retention, enable_fuzz: false }));
+function makeScheduler(retention: number, enableFuzz = false) {
+  return fsrs(
+    generatorParameters({
+      request_retention: retention,
+      enable_fuzz: enableFuzz,
+      learning_steps: ['1m'],
+      relearning_steps: ['5m'],
+    }),
+  );
 }
 
 function rowToCard(row: FsrsRow | undefined, now: Date): Card {
@@ -80,7 +87,7 @@ export function getPreviewIntervals(
   const row = db
     .prepare('SELECT * FROM fsrs_states WHERE entity_type = ? AND entity_id = ?')
     .get(entityType, entityId) as FsrsRow | undefined;
-  const scheduler = makeScheduler(getRetentionTarget(db));
+  const scheduler = makeScheduler(getRetentionTarget(db), false);
   const card = rowToCard(row, now);
   const outcomes = scheduler.repeat(card, now);
 
@@ -222,6 +229,8 @@ export function recordFsrsReview(
   state: number;
   reps: number;
   lapses: number;
+  dueInMs: number;
+  previews: Record<'1' | '2' | '3' | '4', string>;
   todayReviewed: number;
   dailyCardsGoal: number;
   lessonPromoted: { slug: string; title: string } | null;
@@ -230,7 +239,7 @@ export function recordFsrsReview(
     .prepare('SELECT * FROM fsrs_states WHERE entity_type = ? AND entity_id = ?')
     .get(entityType, entityId) as FsrsRow | undefined;
 
-  const scheduler = makeScheduler(getRetentionTarget(db));
+  const scheduler = makeScheduler(getRetentionTarget(db), true);
   const card = rowToCard(row, now);
   const grade = rating as Grade;
   const result = scheduler.repeat(card, now)[grade];
@@ -312,6 +321,8 @@ export function recordFsrsReview(
     state: updated.state,
     reps: updated.reps,
     lapses: updated.lapses,
+    dueInMs: Math.max(0, updated.due.getTime() - now.getTime()),
+    previews: getPreviewIntervals(db, entityType, entityId, now),
     todayReviewed: progress.todayReviewed,
     dailyCardsGoal: progress.dailyCardsGoal,
     lessonPromoted,
@@ -410,7 +421,7 @@ export function getDueFlashcards(
        JOIN flashcards f ON f.id = s.entity_id
        JOIN lessons l ON l.id = f.lesson_id
        WHERE s.entity_type = 'flashcard' AND s.due <= ? ${extraClause}
-       ORDER BY s.due ASC
+       ORDER BY CASE WHEN s.state IN (1, 3) THEN 0 ELSE 1 END ASC, s.due ASC
        LIMIT ?`,
     )
     .all(nowIso, ...filterArgs, limit) as Array<{

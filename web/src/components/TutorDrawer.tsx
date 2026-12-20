@@ -80,9 +80,12 @@ export function TutorDrawer({
           }}
         >
           <div className="min-w-0">
-            <div className="flex items-center gap-2 text-indigo-600 dark:text-indigo-400 font-semibold text-sm">
-              <Sparkles className="w-4 h-4" />
-              <span>CISSP AI Tutor</span>
+            <div className="flex items-center gap-2 text-indigo-600 dark:text-indigo-400 font-semibold text-sm min-w-0">
+              <Sparkles className="w-4 h-4 shrink-0" />
+              <span className="shrink-0">CISSP AI Tutor</span>
+              <span className="px-1.5 py-0.5 rounded-md text-[10px] font-mono font-medium bg-indigo-500/10 text-indigo-600 dark:text-indigo-300 border border-indigo-500/20 truncate max-w-[165px]">
+                {tutor.model}
+              </span>
             </div>
             <p className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">{contextTitle}</p>
           </div>

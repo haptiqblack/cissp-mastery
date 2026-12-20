@@ -55,6 +55,8 @@ export interface TutorStatus {
   enabled: boolean;
   source: 'env' | 'settings' | 'none';
   keyHint: string | null;
+  model: string;
+  modelSource: 'env' | 'settings' | 'default';
 }
 
 export interface DailyMissionResponse {
@@ -555,7 +557,11 @@ export const api = {
     contextId?: number | string;
     question: string;
     previousInteractionId?: string;
-  }) => request<{ interactionId: string; reply: string }>('/api/tutor/ask', { method: 'POST', body: JSON.stringify(payload) }),
+  }) =>
+    request<{ interactionId: string; reply: string; model?: string }>('/api/tutor/ask', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
 
   settings: () => request<SettingsResponse>('/api/settings'),
   updateSettings: (payload: {
@@ -572,6 +578,11 @@ export const api = {
     }),
   deleteTutorKey: () =>
     request<{ ok: boolean; tutor: TutorStatus }>('/api/settings/tutor-key', { method: 'DELETE' }),
+  saveTutorModel: (model: string) =>
+    request<{ ok: boolean; tutor: TutorStatus }>('/api/settings/tutor-model', {
+      method: 'PUT',
+      body: JSON.stringify({ model }),
+    }),
 
   importContentPack: (packJson: unknown) =>
     request<{ ok: boolean; summary: Record<string, unknown> }>('/api/admin/import', {

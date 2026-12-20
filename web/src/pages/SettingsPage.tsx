@@ -1,3 +1,4 @@
+import { TUTOR_MODELS } from '@cissp/shared';
 import { CheckCircle2, Database, Download, KeyRound, Lock, RefreshCw, Sparkles, Upload } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { FeedbackSettingsSection } from '../components/FeedbackSettingsSection';
@@ -21,6 +22,7 @@ export function SettingsPage() {
   const [weeklyDay, setWeeklyDay] = useState(0);
   const [retention, setRetention] = useState(0.9);
   const [geminiInput, setGeminiInput] = useState('');
+  const [savingModel, setSavingModel] = useState(false);
   const [curPw, setCurPw] = useState('');
   const [newPw, setNewPw] = useState('');
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
@@ -89,6 +91,19 @@ export function SettingsPage() {
     await refreshTutor();
     await loadSettings();
     flash('Stored Gemini API key removed.');
+  };
+
+  const changeTutorModel = async (nextModel: string) => {
+    setSavingModel(true);
+    try {
+      await api.saveTutorModel(nextModel);
+      await Promise.all([refreshTutor(), loadSettings()]);
+      flash(`AI Tutor model switched to ${nextModel}.`);
+    } catch (err) {
+      flash(err instanceof Error ? err.message : 'Failed to update AI Tutor model', true);
+    } finally {
+      setSavingModel(false);
+    }
   };
 
   const handleImportPack = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -245,8 +260,82 @@ export function SettingsPage() {
         <p className="text-xs text-slate-500 dark:text-slate-400">
           All lessons, flashcards, and explanations run 100% locally. Add a Gemini API key here (or set
           <code className="mx-1 px-1 py-0.5 rounded bg-slate-100 dark:bg-slate-800">GEMINI_API_KEY</code>
-          in Unraid) to enable contextual Socratic tutoring powered by <code className="px-1">gemini-4-hydrogen</code>.
+          in Unraid) to enable contextual Socratic tutoring powered by{' '}
+          <code className="px-1 py-0.5 rounded bg-slate-100 dark:bg-slate-800">{settings.tutor.model}</code>.
         </p>
+
+        {(() => {
+          const activeModelInfo = TUTOR_MODELS.find((m) => m.id === settings.tutor.model);
+          const isEnvManaged = settings.tutor.modelSource === 'env';
+          return (
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 p-3.5 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <label
+                  htmlFor="tutor-model-select"
+                  className="text-xs font-semibold text-slate-700 dark:text-slate-200"
+                >
+                  Active Gemini Model
+                </label>
+                {isEnvManaged ? (
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-indigo-500/15 text-indigo-600 dark:text-indigo-300">
+                    Env Override
+                  </span>
+                ) : activeModelInfo ? (
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                      activeModelInfo.freeTier
+                        ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                        : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                    }`}
+                  >
+                    {activeModelInfo.freeTier ? 'Free Tier Eligible' : 'Paid Tier Only'}
+                  </span>
+                ) : null}
+              </div>
+              <select
+                id="tutor-model-select"
+                value={settings.tutor.model}
+                disabled={savingModel || isEnvManaged}
+                onChange={(e) => void changeTutorModel(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-xs font-medium outline-none focus:border-indigo-500 disabled:opacity-60"
+              >
+                {!activeModelInfo && (
+                  <option value={settings.tutor.model}>
+                    {settings.tutor.model} (custom env override)
+                  </option>
+                )}
+                {TUTOR_MODELS.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.label} — {m.tier} (${m.inputPer1M.toFixed(2)} in / ${m.outputPer1M.toFixed(2)} out ·{' '}
+                    {m.freeTier ? 'Free Tier' : 'Paid only'})
+                  </option>
+                ))}
+              </select>
+              <div className="text-[11px] text-slate-500 dark:text-slate-400 space-y-0.5">
+                {activeModelInfo ? (
+                  <>
+                    <p>{activeModelInfo.summary}</p>
+                    <p>
+                      Paid Standard: ${activeModelInfo.inputPer1M.toFixed(2)} input / $
+                      {activeModelInfo.outputPer1M.toFixed(2)} output per 1M tokens · ~${activeModelInfo.estPer100TurnsUsd.toFixed(2)}{' '}
+                      per 100 tutor turns.
+                    </p>
+                    {activeModelInfo.pricingNote && (
+                      <p className="text-amber-600 dark:text-amber-400">{activeModelInfo.pricingNote}</p>
+                    )}
+                  </>
+                ) : (
+                  <p>Using custom model configured via environment variable.</p>
+                )}
+                {isEnvManaged && (
+                  <p className="text-indigo-600 dark:text-indigo-400">
+                    Managed by GEMINI_MODEL environment variable.
+                  </p>
+                )}
+              </div>
+            </div>
+          );
+        })()}
 
         {settings.tutor.source !== 'env' && (
           <form onSubmit={saveGeminiKey} className="flex flex-col sm:flex-row gap-2">

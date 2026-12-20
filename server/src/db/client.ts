@@ -91,6 +91,7 @@ CREATE TABLE IF NOT EXISTS study_profile (
   fsrs_retention REAL NOT NULL DEFAULT 0.90,
   password_hash TEXT,
   gemini_api_key_enc TEXT,
+  tutor_model TEXT,
   updated_at TEXT NOT NULL
 );
 
@@ -233,6 +234,9 @@ export function openDatabase(dbPath: string): DatabaseSync {
   const profileCols = db.prepare('PRAGMA table_info(study_profile)').all() as Array<{ name: string }>;
   if (!profileCols.some((c) => c.name === 'daily_cards_goal')) {
     db.exec('ALTER TABLE study_profile ADD COLUMN daily_cards_goal INTEGER NOT NULL DEFAULT 25;');
+  }
+  if (!profileCols.some((c) => c.name === 'tutor_model')) {
+    db.exec('ALTER TABLE study_profile ADD COLUMN tutor_model TEXT;');
   }
 
   const nowIso = new Date().toISOString();

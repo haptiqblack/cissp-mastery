@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { TUTOR_MODEL_IDS } from './models.js';
 
 export const SubdomainSchema = z.object({
   code: z.string().regex(/^[1-8]\.[0-9]+$/),
@@ -161,6 +162,12 @@ export const TutorAskSchema = z.object({
 
 export const TutorKeyUpdateSchema = z.object({
   apiKey: z.string().min(10).max(512),
+});
+
+export const TutorModelIdSchema = z.enum(TUTOR_MODEL_IDS);
+
+export const TutorModelUpdateSchema = z.object({
+  model: TutorModelIdSchema,
 });
 
 export const FeedbackCategorySchema = z.enum(['bug', 'content', 'ux', 'idea']);

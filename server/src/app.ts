@@ -15,6 +15,7 @@ import {
   StudyProfileUpdateSchema,
   TutorAskSchema,
   TutorKeyUpdateSchema,
+  TutorModelUpdateSchema,
 } from '@cissp/shared';
 import { serveStatic } from '@hono/node-server/serve-static';
 import { Hono } from 'hono';
@@ -58,6 +59,7 @@ import {
   clearSettingsTutorKey,
   getTutorStatus,
   saveSettingsTutorKey,
+  saveSettingsTutorModel,
 } from './tutor/gemini.js';
 import {
   clearGithubConfig,
@@ -890,6 +892,20 @@ export function createApp(opts: AppOptions): Hono {
 
   app.delete('/api/settings/tutor-key', (c) => {
     clearSettingsTutorKey(db);
+    return c.json({ ok: true, tutor: getTutorStatus(db, appSecret) });
+  });
+
+  app.put('/api/settings/tutor-model', async (c) => {
+    const current = getTutorStatus(db, appSecret);
+    if (current.modelSource === 'env') {
+      return c.json(
+        { error: 'Tutor model is managed by GEMINI_MODEL environment variable.' },
+        409,
+      );
+    }
+    const body = TutorModelUpdateSchema.safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json({ error: 'Invalid Gemini tutor model' }, 400);
+    saveSettingsTutorModel(db, body.data.model);
     return c.json({ ok: true, tutor: getTutorStatus(db, appSecret) });
   });
 

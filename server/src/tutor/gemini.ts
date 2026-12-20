@@ -1,8 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite';
+import { DEFAULT_TUTOR_MODEL, isValidTutorModel, type TutorModelId } from '@cissp/shared';
 import { GoogleGenAI } from '@google/genai';
 import { decryptSecret, encryptSecret } from '../db/crypto.js';
-
-const TUTOR_MODEL = 'gemini-4-hydrogen';
 
 const CISSP_TUTOR_SYSTEM_PROMPT = `You are an expert CISSP mentor helping a candidate master the ISC2 CISSP 2024 Exam Outline and pass the Computerized Adaptive Test (CAT).
 Always coach with the "Think Like a Manager / Risk Advisor" lens:
@@ -14,6 +13,8 @@ export interface TutorStatus {
   enabled: boolean;
   source: 'env' | 'settings' | 'none';
   keyHint: string | null;
+  model: string;
+  modelSource: 'env' | 'settings' | 'default';
 }
 
 function maskKey(key: string): string {
@@ -41,13 +42,39 @@ export function resolveGeminiApiKey(
   return { apiKey: null, source: 'none' };
 }
 
+export function resolveTutorModel(
+  db: DatabaseSync,
+): { model: string; modelSource: 'env' | 'settings' | 'default' } {
+  const envModel = process.env.GEMINI_MODEL?.trim();
+  if (envModel) {
+    return { model: envModel, modelSource: 'env' };
+  }
+  const row = db
+    .prepare('SELECT tutor_model FROM study_profile WHERE id = 1')
+    .get() as { tutor_model: string | null } | undefined;
+  if (row?.tutor_model && isValidTutorModel(row.tutor_model)) {
+    return { model: row.tutor_model, modelSource: 'settings' };
+  }
+  return { model: DEFAULT_TUTOR_MODEL, modelSource: 'default' };
+}
+
 export function getTutorStatus(db: DatabaseSync, appSecret: Buffer): TutorStatus {
   const resolved = resolveGeminiApiKey(db, appSecret);
+  const resolvedModel = resolveTutorModel(db);
   return {
     enabled: resolved.apiKey !== null,
     source: resolved.source,
     keyHint: resolved.apiKey ? maskKey(resolved.apiKey) : null,
+    model: resolvedModel.model,
+    modelSource: resolvedModel.modelSource,
   };
+}
+
+export function saveSettingsTutorModel(db: DatabaseSync, model: TutorModelId): void {
+  db.prepare('UPDATE study_profile SET tutor_model = ?, updated_at = ? WHERE id = 1').run(
+    model,
+    new Date().toISOString(),
+  );
 }
 
 export function saveSettingsTutorKey(db: DatabaseSync, appSecret: Buffer, apiKey: string): void {
@@ -119,11 +146,12 @@ export async function askGeminiTutor(
     question: string;
     previousInteractionId?: string;
   },
-): Promise<{ interactionId: string; reply: string }> {
+): Promise<{ interactionId: string; reply: string; model: string }> {
   const { apiKey } = resolveGeminiApiKey(db, appSecret);
   if (!apiKey) {
     throw new Error('TUTOR_DISABLED');
   }
+  const { model } = resolveTutorModel(db);
 
   const contextBlock = loadContextText(db, params.contextType, params.contextId);
   const input = params.previousInteractionId
@@ -138,7 +166,7 @@ export async function askGeminiTutor(
     interaction = await Promise.race([
       client.interactions.create(
         {
-          model: TUTOR_MODEL,
+          model,
           system_instruction: CISSP_TUTOR_SYSTEM_PROMPT,
           input,
           generation_config: {
@@ -178,5 +206,6 @@ export async function askGeminiTutor(
   return {
     interactionId: interaction.id,
     reply,
+    model,
   };
 }

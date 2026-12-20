@@ -66,12 +66,14 @@ describe('Auth, Rate Limiter, Tutor Key Encryption & Backups', () => {
       });
       expect(dashRes.status).toBe(200);
 
-      // Tutor starts disabled
+      // Tutor starts disabled with default model
       const tutorOff = (await (
         await app.request('/api/tutor/status', { headers: { cookie: cookiePair } })
-      ).json()) as { enabled: boolean; source: string };
+      ).json()) as { enabled: boolean; source: string; model: string; modelSource: string };
       expect(tutorOff.enabled).toBe(false);
       expect(tutorOff.source).toBe('none');
+      expect(tutorOff.model).toBe('gemini-4-hydrogen');
+      expect(tutorOff.modelSource).toBe('default');
 
       // Asking disabled tutor returns 503
       const askDisabled = await app.request('/api/tutor/ask', {
@@ -109,6 +111,60 @@ describe('Auth, Rate Limiter, Tutor Key Encryption & Backups', () => {
       expect(delKey.status).toBe(200);
       const delBody = (await delKey.json()) as { tutor: { enabled: boolean } };
       expect(delBody.tutor.enabled).toBe(false);
+
+      // Switch Gemini tutor model -> persists in DB and appears in status + settings
+      const setModel = await app.request('/api/settings/tutor-model', {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json', cookie: cookiePair },
+        body: JSON.stringify({ model: 'gemini-3.5-flash-lite' }),
+      });
+      expect(setModel.status).toBe(200);
+      const setModelBody = (await setModel.json()) as {
+        tutor: { model: string; modelSource: string };
+      };
+      expect(setModelBody.tutor.model).toBe('gemini-3.5-flash-lite');
+      expect(setModelBody.tutor.modelSource).toBe('settings');
+
+      const tutorStatusAfter = (await (
+        await app.request('/api/tutor/status', { headers: { cookie: cookiePair } })
+      ).json()) as { model: string; modelSource: string };
+      expect(tutorStatusAfter.model).toBe('gemini-3.5-flash-lite');
+      expect(tutorStatusAfter.modelSource).toBe('settings');
+
+      const settingsAfter = (await (
+        await app.request('/api/settings', { headers: { cookie: cookiePair } })
+      ).json()) as { tutor: { model: string; modelSource: string } };
+      expect(settingsAfter.tutor.model).toBe('gemini-3.5-flash-lite');
+      expect(settingsAfter.tutor.modelSource).toBe('settings');
+
+      // Deprecated/invalid model ID is rejected with 400
+      const invalidModel = await app.request('/api/settings/tutor-model', {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json', cookie: cookiePair },
+        body: JSON.stringify({ model: 'gemini-2.0-flash' }),
+      });
+      expect(invalidModel.status).toBe(400);
+
+      // GEMINI_MODEL env override takes precedence and blocks settings changes with 409
+      const prevEnvModel = process.env.GEMINI_MODEL;
+      process.env.GEMINI_MODEL = 'gemini-4-neon';
+      try {
+        const tutorEnvStatus = (await (
+          await app.request('/api/tutor/status', { headers: { cookie: cookiePair } })
+        ).json()) as { model: string; modelSource: string };
+        expect(tutorEnvStatus.model).toBe('gemini-4-neon');
+        expect(tutorEnvStatus.modelSource).toBe('env');
+
+        const blockedEnvModel = await app.request('/api/settings/tutor-model', {
+          method: 'PUT',
+          headers: { 'content-type': 'application/json', cookie: cookiePair },
+          body: JSON.stringify({ model: 'gemini-4-hydrogen' }),
+        });
+        expect(blockedEnvModel.status).toBe(409);
+      } finally {
+        if (prevEnvModel === undefined) delete process.env.GEMINI_MODEL;
+        else process.env.GEMINI_MODEL = prevEnvModel;
+      }
 
       // Rate limiting after 5 failed login attempts from same IP
       for (let i = 0; i < 5; i++) {

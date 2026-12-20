@@ -72,7 +72,7 @@ describe('Auth, Rate Limiter, Tutor Key Encryption & Backups', () => {
       ).json()) as { enabled: boolean; source: string; model: string; modelSource: string };
       expect(tutorOff.enabled).toBe(false);
       expect(tutorOff.source).toBe('none');
-      expect(tutorOff.model).toBe('gemini-4-hydrogen');
+      expect(tutorOff.model).toBe('gemini-helium');
       expect(tutorOff.modelSource).toBe('default');
 
       // Asking disabled tutor returns 503

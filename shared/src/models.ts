@@ -1,10 +1,11 @@
-export const DEFAULT_TUTOR_MODEL = 'gemini-4-hydrogen' as const;
+export const DEFAULT_TUTOR_MODEL = 'gemini-helium' as const;
 
 export const TUTOR_MODEL_IDS = [
   'gemini-3.1-flash-lite',
   'gemini-3.5-flash-lite',
   'gemini-3.8-flash',
   'gemini-4-hydrogen',
+  'gemini-helium',
   'gemini-4-neon',
   'gemini-4-carbon',
 ] as const;
@@ -58,12 +59,22 @@ export const TUTOR_MODELS: readonly TutorModelInfo[] = [
   {
     id: 'gemini-4-hydrogen',
     label: 'Gemini 4 Hydrogen',
-    tier: 'Recommended',
+    tier: 'Balanced',
     inputPer1M: 1.5,
     outputPer1M: 7.5,
     freeTier: true,
     estPer100TurnsUsd: 0.6,
-    summary: 'Default. Fast Gemini 4 intelligence balanced for CISSP Manager Mindset coaching.',
+    summary: 'Fast Gemini 4 model balanced for CISSP Manager Mindset coaching.',
+  },
+  {
+    id: 'gemini-helium',
+    label: 'Gemini Helium',
+    tier: 'Recommended',
+    inputPer1M: 1.5,
+    outputPer1M: 7.5,
+    freeTier: true,
+    estPer100TurnsUsd: 0.55,
+    summary: 'Default. Successor to Hydrogen with higher accuracy and better token efficiency at the same price.',
   },
   {
     id: 'gemini-4-neon',

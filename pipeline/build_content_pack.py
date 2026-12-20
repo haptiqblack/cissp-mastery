@@ -714,7 +714,7 @@ def main() -> None:
         export_lessons.append(clean_l)
 
     pack = {
-        "version": "1.3.2",
+        "version": "1.3.3",
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "metadata": {
             "sources": ["OSG_10ED", "OPT_4ED", "COMPANION_2024"],

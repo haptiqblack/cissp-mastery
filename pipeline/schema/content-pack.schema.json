@@ -164,7 +164,7 @@
             "minProperties": 4,
             "additionalProperties": { "type": "string", "minLength": 1 }
           },
-          "correct_option": { "type": "string", "pattern": "^[A-F](,[A-F])*$" },
+          "correct_option": { "type": "string", "pattern": "^[A-L](,[A-L])*$" },
           "is_multi_select": { "type": "boolean" },
           "explanation": { "type": "string", "minLength": 20 },
           "difficulty_irt": { "type": "number", "minimum": -2.0, "maximum": 2.0 },

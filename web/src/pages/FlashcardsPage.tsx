@@ -190,46 +190,7 @@ export function FlashcardsPage() {
         <div>
           <div className="flex flex-wrap items-center gap-2.5">
             <h1 className="text-2xl font-bold tracking-tight">Flashcards Studio</h1>
-            {lessonSlug && (
-        <div className="rounded-xl border border-indigo-500/30 bg-indigo-500/10 px-3.5 py-2 flex items-center justify-between gap-2 text-xs text-indigo-700 dark:text-indigo-300">
-          <span>
-            Practicing lesson flashcards:{' '}
-            <strong className="font-mono">{cards[0]?.lessonTitle ?? lessonSlug}</strong>
-          </span>
-          <button
-            type="button"
-            onClick={() => {
-              const next = new URLSearchParams(searchParams);
-              next.delete('lesson');
-              setSearchParams(next);
-            }}
-            className="inline-flex items-center gap-1 font-semibold hover:underline shrink-0"
-          >
-            <X className="w-3.5 h-3.5" />
-            <span>Clear filter</span>
-          </button>
-        </div>
-      )}
-
-      {promotedLesson && (
-        <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-2.5 flex items-center justify-between gap-3 text-xs text-emerald-700 dark:text-emerald-300">
-          <div className="flex items-center gap-2 font-medium">
-            <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-500" />
-            <span>
-              Lesson Mastered ★: <strong>{promotedLesson.title}</strong> — ≥80% of its flashcards are now retained!
-            </span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setPromotedLesson(null)}
-            className="text-emerald-600 dark:text-emerald-300 font-semibold shrink-0 hover:underline"
-          >
-            Dismiss
-          </button>
-        </div>
-      )}
-
-      {mode === 'srs' && (
+            {mode === 'srs' && (
               <span
                 className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold ${
                   dailyGoalMet

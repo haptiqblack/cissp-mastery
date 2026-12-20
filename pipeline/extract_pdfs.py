@@ -449,6 +449,8 @@ def _dedup_adjacent_phrases(text: str) -> str:
     """Remove accidental adjacent duplicate multi-word phrases caused by PDF page wraps."""
     cleaned = re.sub(r"\(\s*Select all that apply\.\)\s*\(\s*Select all that apply\.\)", "(Select all that apply.)", text, flags=re.IGNORECASE)
     cleaned = re.sub(r"all that apply\.\)\s+all that apply\.\)", "all that apply.)", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"\b([a-zA-Z]{1,4})\s*\?\s*(\1[a-zA-Z]+\?)", r"\2", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"\b([a-zA-Z][a-zA-Z\s]{6,45}?:)\s+\1", r"\1", cleaned, flags=re.IGNORECASE)
     cleaned = re.sub(r"\b([a-zA-Z][a-zA-Z\s]{6,45}?)[,\s]+\1\b", r"\1", cleaned, flags=re.IGNORECASE)
     return re.sub(r"\s+", " ", cleaned).strip()
 
@@ -484,6 +486,14 @@ def clean_companion_questions(questions: list[dict[str, Any]]) -> None:
                 "A honeypot (C) is a decoy system designed to attract attackers, and a sandbox (D) is an isolated "
                 "environment for detonating suspicious files—neither requires a switch SPAN mirror."
             )
+        elif q["id"] == "comp-ch04-031":
+            q["stem"] = "What is the purpose of scoping and tailoring in the context of data security controls?"
+        elif q["id"] == "comp-ch06-062":
+            q["stem"] = "Which type of attack involves intercepting and potentially altering communications between two parties without their knowledge?"
+        elif q["id"] == "comp-ch11-060":
+            q["stem"] = "An organization is facing an increase in phishing attacks targeting its employees. The Chief Information Security Officer (CISO) wants to implement a solution to reduce the risk of employees falling victim to these attacks. Which of the following should be the company's PRIMARY strategy?"
+        elif q["id"] == "comp-ch11-062":
+            q["stem"] = "An organization permits remote employees to use public Wi-Fi networks to access company resources. The security team is concerned about the potential risks associated with public Wi-Fi. Which of the following should be the organization's PRIMARY focus to mitigate this risk?"
 
         # Answer-text reconciliation: check if explanation quotes a different option verbatim
         corr = q.get("correct_option") or ""
